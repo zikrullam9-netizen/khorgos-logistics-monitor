@@ -1,0 +1,526 @@
+from __future__ import annotations
+
+import asyncio
+import csv
+import io
+import json
+import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from typing import Any
+
+from .collectors.cargoruqsat import fetch_cargoruqsat_queue
+from .collectors.fx import fetch_fx_rates
+from .collectors.news import extract_milestones, fetch_all_news
+from .collectors.weather import fetch_corridor_weather
+from . import config
+from .config import EXPORT_DIR
+from .database import BJT, Database, now_bjt_iso
+from .notifier import DesktopNotifier
+
+logger = logging.getLogger(__name__)
+
+
+class MonitorEngine:
+    """Coordinates live data collection, alert rules, scheduling, and SSE broadcast."""
+
+    def __init__(self, db: Database, notifier: DesktopNotifier) -> None:
+        self.db = db
+        self.notifier = notifier
+        self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
+        self._refresh_lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+        self.is_refreshing: bool = False
+        self.paused: bool = False
+        self.last_refresh_at: str | None = None
+        self.next_refresh_at: str | None = None
+        self.last_feed_statuses: list[dict[str, Any]] = []
+        self._bootstrapped: bool = False
+        self._on_badge_change = None
+
+        # SSE subscribers: list of (loop, asyncio.Queue)
+        self._sub_lock = threading.Lock()
+        self._subscribers: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = []
+
+    def set_badge_callback(self, callback) -> None:
+        self._on_badge_change = callback
+
+    def _notify_badge(self) -> None:
+        if self._on_badge_change:
+            try:
+                self._on_badge_change(self.db.unread_alert_count())
+            except Exception:
+                pass
+
+    # ---------- SSE Pub/Sub ----------
+    def subscribe(self, loop: asyncio.AbstractEventLoop) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=64)
+        with self._sub_lock:
+            self._subscribers.append((loop, q))
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        with self._sub_lock:
+            self._subscribers = [(lp, qq) for lp, qq in self._subscribers if qq is not q]
+
+    def broadcast(self, event_type: str, data: dict[str, Any]) -> None:
+        payload = {"type": event_type, "ts": now_bjt_iso(), "data": data}
+        with self._sub_lock:
+            subs = list(self._subscribers)
+        for loop, q in subs:
+            try:
+                loop.call_soon_threadsafe(self._safe_put, q, payload)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _safe_put(q: asyncio.Queue, payload: dict[str, Any]) -> None:
+        try:
+            if q.full():
+                q.get_nowait()
+            q.put_nowait(payload)
+        except Exception:
+            pass
+
+    # ---------- Lifecycle ----------
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, name="KhorgosMonitorLoop", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self._wake_event.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=3)
+
+    def toggle_pause(self) -> bool:
+        self.paused = not self.paused
+        self.broadcast("status", self.get_runtime_status())
+        self._wake_event.set()
+        return self.paused
+
+    def trigger_refresh_async(self, reason: str = "manual") -> None:
+        threading.Thread(
+            target=self.refresh_all,
+            kwargs={"reason": reason},
+            name="ManualRefresh",
+            daemon=True,
+        ).start()
+
+    def _loop(self) -> None:
+        # Initial immediate fetch
+        self.refresh_all(reason="startup")
+        while not self._stop_event.is_set():
+            settings = self.db.get_settings()
+            interval_min = max(2, min(120, int(settings.get("poll_interval_minutes", 10))))
+            wait_sec = interval_min * 60
+            next_ts = datetime.now(BJT).timestamp() + wait_sec
+            self.next_refresh_at = datetime.fromtimestamp(next_ts, tz=BJT).strftime("%Y-%m-%d %H:%M:%S")
+            self.broadcast("status", self.get_runtime_status())
+
+            self._wake_event.clear()
+            woke = self._wake_event.wait(timeout=wait_sec)
+            if self._stop_event.is_set():
+                break
+            if self.paused:
+                continue
+            if not woke:
+                self.refresh_all(reason="scheduled")
+
+    # ---------- Core Collection & Alert Engine ----------
+    def refresh_all(self, reason: str = "scheduled") -> dict[str, Any]:
+        if not self._refresh_lock.acquire(blocking=False):
+            return {"skipped": True, "reason": "already_refreshing"}
+
+        self.is_refreshing = True
+        self.broadcast("refresh_start", {"reason": reason})
+        try:
+            settings = self.db.get_settings()
+            prev_queue = self.db.get_latest_queue()
+            prev_fx = self.db.get_latest_fx()
+            had_news_before = self.db.get_news_counts().get("all", 0) > 0
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                fut_queue = pool.submit(fetch_cargoruqsat_queue)
+                fut_weather = pool.submit(fetch_corridor_weather)
+                fut_fx = pool.submit(fetch_fx_rates, prev_fx)
+                fut_news = pool.submit(
+                    fetch_all_news,
+                    settings.get("alert_keywords", []),
+                    settings.get("custom_rss_urls", []),
+                )
+                queue_data = fut_queue.result()
+                weather_data = fut_weather.result()
+                fx_data = fut_fx.result()
+                news_data = fut_news.result()
+
+            # Persist snapshots
+            if queue_data.get("status") == "ok":
+                self.db.save_queue_snapshot(queue_data)
+            if weather_data.get("status") == "ok":
+                self.db.save_weather_snapshot(weather_data)
+            if fx_data.get("status") == "ok":
+                self.db.save_fx_snapshot(fx_data)
+
+            self.last_feed_statuses = news_data.get("feed_statuses", [])
+            new_news = self.db.upsert_news_items(news_data.get("items", []))
+
+            # Evaluate alert rules
+            created_alerts = self._evaluate_alerts(
+                settings=settings,
+                prev_queue=prev_queue,
+                queue_data=queue_data,
+                weather_data=weather_data,
+                fx_data=fx_data,
+                new_news=new_news,
+                allow_news_toast=had_news_before and self._bootstrapped,
+            )
+
+            self._bootstrapped = True
+            self.last_refresh_at = now_bjt_iso()
+            self._notify_badge()
+
+            summary = {
+                "refreshed_at": self.last_refresh_at,
+                "reason": reason,
+                "new_news_count": len(new_news),
+                "new_alerts_count": len(created_alerts),
+                "queue_status": queue_data.get("status"),
+                "weather_status": weather_data.get("status"),
+                "fx_status": fx_data.get("status"),
+            }
+            self.broadcast("data_updated", summary)
+            return summary
+        except Exception as exc:
+            logger.exception("Refresh cycle failed: %s", exc)
+            self.broadcast("error", {"message": str(exc)})
+            return {"error": str(exc)}
+        finally:
+            self.is_refreshing = False
+            self._refresh_lock.release()
+            self.broadcast("status", self.get_runtime_status())
+
+    def _emit_alert(
+        self,
+        settings: dict[str, Any],
+        severity: str,
+        category: str,
+        title: str,
+        message: str,
+        link: str = "",
+        fingerprint: str | None = None,
+        push_toast: bool = True,
+    ) -> dict[str, Any] | None:
+        alert = self.db.add_alert(
+            severity=severity,
+            category=category,
+            title=title,
+            message=message,
+            link=link,
+            fingerprint=fingerprint,
+        )
+        if not alert:
+            return None
+        self.broadcast("alert", alert)
+        if push_toast and settings.get("desktop_notifications", True):
+            self.notifier.notify(
+                title=f"【霍尔果斯物流预警】{title}",
+                message=message,
+                severity=severity,
+                link=link,
+                sound=bool(settings.get("sound_enabled", True)),
+            )
+        return alert
+
+    def _evaluate_alerts(
+        self,
+        settings: dict[str, Any],
+        prev_queue: dict[str, Any] | None,
+        queue_data: dict[str, Any],
+        weather_data: dict[str, Any],
+        fx_data: dict[str, Any],
+        new_news: list[dict[str, Any]],
+        allow_news_toast: bool,
+    ) -> list[dict[str, Any]]:
+        alerts: list[dict[str, Any]] = []
+        today_tag = now_bjt_iso()[:10]
+
+        # 1. CarGoRuqsat 放号/拥堵变动监测
+        if settings.get("alert_on_slot_release", True) and queue_data.get("status") == "ok":
+            cur_p = queue_data.get("primary") or {}
+            prev_p = (prev_queue or {}).get("primary") or {}
+            cur_7_1 = int(cur_p.get("next7_1mrp_total", 0))
+            cur_7_100 = int(cur_p.get("next7_100mrp_total", 0))
+            prev_7_1 = int(prev_p.get("next7_1mrp_total", 0)) if prev_p else None
+            prev_7_100 = int(prev_p.get("next7_100mrp_total", 0)) if prev_p else None
+
+            if prev_7_1 is not None and prev_7_1 == 0 and cur_7_1 > 0:
+                a = self._emit_alert(
+                    settings,
+                    severity="high",
+                    category="queue",
+                    title="努尔饶尔-霍尔果斯释放 1 MRP 普通排号！",
+                    message=f"未来7天新释放 {cur_7_1} 个普通排号名额，最早可约：{cur_p.get('first_1mrp_date')}",
+                    link=queue_data.get("source_url", ""),
+                    fingerprint=f"slot_release_1mrp:{today_tag}:{cur_7_1}",
+                )
+                if a:
+                    alerts.append(a)
+            elif prev_7_100 is not None and prev_7_100 == 0 and cur_7_100 > 0:
+                a = self._emit_alert(
+                    settings,
+                    severity="medium",
+                    category="queue",
+                    title="努尔饶尔-霍尔果斯释放 100 MRP 加急名额",
+                    message=f"未来7天新释放 {cur_7_100} 个加急名额，最早可约：{cur_p.get('first_100mrp_date')}",
+                    link=queue_data.get("source_url", ""),
+                    fingerprint=f"slot_release_100mrp:{today_tag}:{cur_7_100}",
+                )
+                if a:
+                    alerts.append(a)
+            elif cur_7_1 == 0 and cur_7_100 == 0:
+                # Daily congestion heads-up if completely saturated for next 7 days
+                alt = next((p for p in queue_data.get("ports", []) if not p["is_primary"] and (p["next7_100mrp_total"] > 0 or p["next7_1mrp_total"] > 0)), None)
+                alt_tip = f" 备选参考：{alt['cn_name']}（7日内余号 {alt['next7_1mrp_total'] + alt['next7_100mrp_total']}）" if alt else ""
+                a = self._emit_alert(
+                    settings,
+                    severity="high",
+                    category="queue",
+                    title="努尔饶尔-霍尔果斯未来7天电子排号已全部约满",
+                    message=f"CarGoRuqsat 监测显示未来7日 1 MRP 与 100 MRP 均无空位，拥堵指数 {cur_p.get('congestion_index', 0)}/100。{alt_tip}",
+                    link=queue_data.get("source_url", ""),
+                    fingerprint=f"queue_saturated:{today_tag}",
+                    push_toast=allow_news_toast,
+                )
+                if a:
+                    alerts.append(a)
+
+        # 2. 走廊气象高危预警
+        if settings.get("alert_on_weather_risk", True) and weather_data.get("status") == "ok":
+            overall_risk = weather_data.get("overall_risk", "low")
+            if overall_risk in ("high", "critical"):
+                warns = weather_data.get("warnings", [])[:3]
+                a = self._emit_alert(
+                    settings,
+                    severity=overall_risk,
+                    category="weather",
+                    title=f"霍尔果斯走廊气象{weather_data.get('overall_risk_label')}",
+                    message="；".join(warns) or "口岸周边气象条件较差，请注意公路与装卸安全。",
+                    fingerprint=f"weather:{today_tag}:{overall_risk}:{len(warns)}",
+                    push_toast=True,
+                )
+                if a:
+                    alerts.append(a)
+
+        # 3. 突发新闻/公告关键词预警
+        if settings.get("alert_on_keyword_hit", True) and new_news:
+            hit_items = [it for it in new_news if it.get("matched_keywords")]
+            for it in hit_items[:3]:
+                kws = "、".join(it["matched_keywords"][:4])
+                a = self._emit_alert(
+                    settings,
+                    severity="medium",
+                    category="news",
+                    title=f"命中关键词[{kws}]：{it['title'][:46]}",
+                    message=f"来源：{it['source']}（{it['published_at'][:16]}）",
+                    link=it.get("url", ""),
+                    fingerprint=f"news_kw:{it['id']}",
+                    push_toast=allow_news_toast,
+                )
+                if a:
+                    alerts.append(a)
+
+        # 4. 汇率大幅波动预警
+        threshold = float(settings.get("fx_alert_threshold_pct", 1.0) or 1.0)
+        if fx_data.get("status") == "ok":
+            for r in fx_data.get("rates", []):
+                if abs(float(r.get("change_pct", 0))) >= threshold:
+                    direction = "上涨" if r["change_pct"] > 0 else "下跌"
+                    a = self._emit_alert(
+                        settings,
+                        severity="medium",
+                        category="fx",
+                        title=f"汇率异动：CNY/{r['code']} {direction} {abs(r['change_pct']):.2f}%",
+                        message=f"当前 1 CNY = {r['rate_per_cny']} {r['code']}（{r['unit']} {r['code']} ≈ {r['cny_per_unit']} CNY）",
+                        fingerprint=f"fx:{today_tag}:{r['code']}:{r['rate_per_cny']}",
+                        push_toast=True,
+                    )
+                    if a:
+                        alerts.append(a)
+
+        return alerts
+
+    # ---------- Read Models & Exports ----------
+    def get_runtime_status(self) -> dict[str, Any]:
+        return {
+            "is_refreshing": self.is_refreshing,
+            "paused": self.paused,
+            "last_refresh_at": self.last_refresh_at,
+            "next_refresh_at": self.next_refresh_at,
+            "unread_alerts": self.db.unread_alert_count(),
+            "feed_statuses": self.last_feed_statuses,
+        }
+
+    def get_overview(self) -> dict[str, Any]:
+        queue = self.db.get_latest_queue()
+        weather = self.db.get_latest_weather()
+        fx = self.db.get_latest_fx()
+        news_all = self.db.list_news(limit=80)
+        news_counts = self.db.get_news_counts()
+        alerts = self.db.list_alerts(limit=40)
+        notes = self.db.list_notes(limit=30)
+        settings = self.db.get_settings()
+
+        # Composite Corridor Health Score (0-100)
+        score = 88
+        if queue and queue.get("primary"):
+            cong = int(queue["primary"].get("congestion_index", 50))
+            score -= int(cong * 0.45)
+        if weather:
+            risk_penalty = {"low": 0, "medium": 8, "high": 18, "critical": 32}.get(
+                weather.get("overall_risk", "low"), 0
+            )
+            score -= risk_penalty
+        score = max(12, min(98, score))
+
+        return {
+            "app_name": config.get_app_name(),
+            "edition": config.get_edition_info(),
+            "quick_links": config.PORT_QUICK_LINKS,
+            "server_time": now_bjt_iso(),
+            "corridor_health_score": score,
+            "runtime": self.get_runtime_status(),
+            "queue": queue,
+            "queue_history": self.db.get_queue_history(24),
+            "weather": weather,
+            "fx": fx,
+            "fx_history": self.db.get_fx_history(24),
+            "news": news_all,
+            "news_counts": news_counts,
+            "milestones": extract_milestones(news_all),
+            "alerts": alerts,
+            "notes": notes,
+            "settings": settings,
+        }
+
+    def build_markdown_brief(self) -> tuple[str, str]:
+        """Build a clean Markdown intelligence brief and also save a copy to exports/."""
+        ov = self.get_overview()
+        ts = now_bjt_iso()
+        fname = f"霍尔果斯口岸物流汇总简报_{ts[:10]}_{ts[11:16].replace(':', '')}.md"
+        ed_badge = config.get_edition_info()["badge"]
+        lines = [
+            f"# {config.get_app_name()}",
+            f"",
+            f"- **版本模式**：{ed_badge}",
+            f"- **生成时间（北京时间）**：{ts}",
+            f"- **走廊综合畅通指数**：{ov['corridor_health_score']} / 100",
+            f"",
+            f"## 一、中哈公路口岸 CarGoRuqsat 电子排号实时状态",
+            f"",
+        ]
+        q = ov.get("queue") or {}
+        if q.get("ports"):
+            lines.append("| 口岸名称 | 当前状态 | 拥堵指数 | 今日1 MRP | 今日100 MRP | 7日内余号(1/100 MRP) | 最早可约(100 MRP) |")
+            lines.append("|---|---|---:|---:|---:|---:|---|")
+            for p in q["ports"]:
+                star = "⭐ " if p.get("is_primary") else ""
+                lines.append(
+                    f"| {star}{p['cn_name']} | {p['status_label']} | {p['congestion_index']}/100 | "
+                    f"{p['today_1mrp']} | {p['today_100mrp']} | "
+                    f"{p['next7_1mrp_total']} / {p['next7_100mrp_total']} | {p['first_100mrp_date']} |"
+                )
+        else:
+            lines.append("> 暂无最新 CarGoRuqsat 排队数据。")
+
+        lines.extend(["", "## 二、口岸物流走廊实时气象与风险评估", ""])
+        w = ov.get("weather") or {}
+        if w.get("nodes"):
+            lines.append(f"- **综合气象风险**：{w.get('overall_risk_label', '未知')}")
+            lines.append("")
+            lines.append("| 监测节点 | 天气 | 温度(体感) | 风速/阵风 | 能见度 | 风险等级 |")
+            lines.append("|---|---|---:|---:|---:|---|")
+            for n in w["nodes"]:
+                lines.append(
+                    f"| {n['name']} | {n['weather_icon']} {n['weather_desc']} | "
+                    f"{n['temp_c']}°C ({n['feels_like_c']}°C) | "
+                    f"{n['wind_kmh']}/{n['gust_kmh']} km/h | {n['visibility_km']} km | {n['risk_label']} |"
+                )
+            if w.get("warnings"):
+                lines.append("")
+                for wn in w["warnings"]:
+                    lines.append(f"- ⚠️ {wn}")
+
+        lines.extend(["", "## 三、跨境物流结算实时汇率（CNY 基准）", ""])
+        fx = ov.get("fx") or {}
+        if fx.get("rates"):
+            lines.append("| 货币 | 1 CNY 兑换 | 折算人民币 | 较上次变动 |")
+            lines.append("|---|---:|---:|---:|")
+            for r in fx["rates"]:
+                lines.append(
+                    f"| {r['code']} {r['name']} | {r['rate_per_cny']} {r['code']} | "
+                    f"{r['unit']} {r['code']} = {r['cny_per_unit']} CNY | {r['change_pct']:+.3f}% |"
+                )
+
+        lines.extend(["", "## 四、重点预警与最新动态汇总", ""])
+        if ov.get("alerts"):
+            lines.append("### 最新触发预警")
+            for a in ov["alerts"][:10]:
+                lines.append(f"- `[{a['severity'].upper()}]` **{a['title']}** — {a['message']} ({a['created_at']})")
+            lines.append("")
+
+        cat_titles = {
+            "customs": "海关政策与口岸公告",
+            "railway": "中欧/中亚班列与铁路口岸",
+            "highway": "公路口岸与国际物流",
+            "kz_border": "哈方边境与国际资讯",
+            "alert_watch": "口岸预警与专项动态",
+        }
+        for cat_key, cat_label in cat_titles.items():
+            sub = [n for n in ov.get("news", []) if n["category"] == cat_key][:8]
+            if not sub:
+                continue
+            lines.append(f"### {cat_label}")
+            for it in sub:
+                tags = f" `{' / '.join(it['tags'])}`" if it.get("tags") else ""
+                lines.append(f"- [{it['published_at'][:10]}] [{it['title']}]({it['url']}) — *{it['source']}*{tags}")
+            lines.append("")
+
+        if ov.get("notes"):
+            lines.append("## 五、一线调度备注与人工情报")
+            for nt in ov["notes"][:15]:
+                lines.append(f"- `[{nt['tag']}]` ({nt['created_at']} · {nt['author']}) {nt['content']}")
+
+        content = "\n".join(lines)
+        try:
+            (EXPORT_DIR / fname).write_text(content, encoding="utf-8")
+        except Exception:
+            pass
+        return fname, content
+
+    def build_news_csv(self) -> tuple[str, str]:
+        ts = now_bjt_iso()
+        fname = f"霍尔果斯物流动态明细_{ts[:10]}.csv"
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["发布时间", "分类", "来源", "标题", "标签", "命中预警词", "原文链接"])
+        for it in self.db.list_news(limit=300):
+            writer.writerow(
+                [
+                    it["published_at"],
+                    it["category"],
+                    it["source"],
+                    it["title"],
+                    ",".join(it.get("tags", [])),
+                    ",".join(it.get("matched_keywords", [])),
+                    it["url"],
+                ]
+            )
+        return fname, "\ufeff" + buf.getvalue()

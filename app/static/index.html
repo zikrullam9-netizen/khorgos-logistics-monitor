@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>霍尔果斯口岸国际物流监测工作台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="desktop-frame">
+    <!-- Left Enterprise Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <rect x="2" y="2" width="28" height="28" rx="8" fill="currentColor" opacity="0.12"/>
+            <path d="M8 12.5H23M19.5 9L23.5 12.5L19.5 16" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M24 19.5H9M12.5 16L8.5 19.5L12.5 23" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.65"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-name">霍尔果斯物流监测</div>
+          <span id="editionBadge" class="ed-tag">加载中...</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" role="tablist">
+        <div class="nav-group-label">监测工作台</div>
+        <button class="nav-item active" data-tab="overview">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>总览看板</span>
+        </button>
+        <button class="nav-item" data-tab="news">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
+          <span>政策与资讯</span>
+          <span id="tabNewsCount" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-tab="alerts">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span>异常预警</span>
+          <span id="tabAlertCount" class="nav-count danger">0</span>
+        </button>
+
+        <div class="nav-group-label" style="margin-top:14px">调度与系统</div>
+        <button class="nav-item" data-tab="notes">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>现场调度台账</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <span>数据源与设置</span>
+        </button>
+      </nav>
+
+      <!-- Dual Time & Sync Status Footer in Sidebar -->
+      <div class="sidebar-footer">
+        <div class="clock-box">
+          <div class="clock-row">
+            <span class="clock-lbl">北京时间</span>
+            <strong id="clockBjt" class="clock-val">--:--:--</strong>
+          </div>
+          <div class="clock-row">
+            <span class="clock-lbl">哈国时间 (UTC+5)</span>
+            <strong id="clockKz" class="clock-val">--:--:--</strong>
+          </div>
+        </div>
+        <div class="sync-box">
+          <div class="sync-line">
+            <span id="liveStatusDot" class="status-dot"></span>
+            <span id="liveStatusText">连接中...</span>
+          </div>
+          <div class="sync-meta">上次更新：<span id="metaLastRefresh">--</span></div>
+          <div class="sync-meta">下次轮询：<span id="metaNextRefresh">--</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Workspace -->
+    <div class="workspace">
+      <!-- Clean Top Toolbar -->
+      <header class="toolbar">
+        <div class="toolbar-left">
+          <h1 id="pageTitle" class="page-title">口岸实时总览看板</h1>
+          <span id="pageSubtitle" class="page-sub">霍尔果斯公路/铁路口岸 · 排号、气象、汇率与政策一体化监测</span>
+        </div>
+
+        <div class="toolbar-actions">
+          <button id="btnBeginnerGuide" class="btn btn-outline" title="10秒看懂界面所有指标与术语">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>指标说明</span>
+          </button>
+          <button id="btnThemeToggle" class="btn btn-outline" title="切换云白日间 / 炭灰护眼主题">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span id="themeToggleText">炭灰深色</span>
+          </button>
+          <button id="btnTogglePause" class="btn btn-outline" title="暂停或恢复自动定时轮询">
+            <span>暂停轮询</span>
+          </button>
+          <button id="btnExportMd" class="btn btn-outline" title="导出今日汇总简报">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>导出简报</span>
+          </button>
+          <button id="btnAlertBell" class="btn btn-outline" title="查看异常预警中心">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span>预警</span>
+            <span id="unreadBadge" class="badge hidden">0</span>
+          </button>
+          <button id="btnRefresh" class="btn btn-primary" title="立即采集最新口岸数据">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span>立即刷新</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Main Area -->
+      <main class="main-scroll">
+        <!-- TAB 1: OVERVIEW -->
+        <section id="panel-overview" class="panel active">
+          <!-- Plain-Language Briefing Bar (Clean Editorial Style, Zero AI Glow) -->
+          <div class="brief-bar" id="plainSummaryBanner">
+            <div class="brief-content">
+              <div class="brief-header">
+                <span class="brief-badge">今日口岸速览</span>
+                <span class="brief-time" id="summaryUpdateTag">实时计算中</span>
+              </div>
+              <p class="brief-text" id="plainSummaryText">
+                正在同步霍尔果斯口岸排号、天气、汇率与最新资讯...
+              </p>
+            </div>
+            <div class="brief-metrics" id="summaryQuickPills"></div>
+          </div>
+
+          <!-- 4 Clean KPI Cards with Plain-Chinese Labels -->
+          <div class="kpi-grid">
+            <!-- KPI 1: Health Score -->
+            <div class="card kpi-card">
+              <div class="kpi-top">
+                <div>
+                  <div class="kpi-title">口岸综合畅通评分</div>
+                  <div class="kpi-sub">排队拥堵 + 天气综合打分</div>
+                </div>
+                <span id="kpiHealthTag" class="status-pill pill-neutral">评估中</span>
+              </div>
+              <div class="kpi-score-body">
+                <div class="ring-box">
+                  <svg viewBox="0 0 80 80" width="76" height="76">
+                    <circle cx="40" cy="40" r="32" fill="none" class="ring-track" stroke-width="7"/>
+                    <circle id="healthRing" cx="40" cy="40" r="32" fill="none" stroke="#165dff" stroke-width="7"
+                            stroke-linecap="round" stroke-dasharray="201" stroke-dashoffset="201"
+                            transform="rotate(-90 40 40)"/>
+                  </svg>
+                  <div class="ring-overlay">
+                    <span id="kpiHealthScore" class="ring-score">--</span>
+                    <span class="ring-max">/100</span>
+                  </div>
+                </div>
+                <div class="kv-list">
+                  <div class="kv-row">
+                    <span class="kv-k">评分参考</span>
+                    <span class="kv-v muted">≥70顺畅 · &lt;45较堵</span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-k">通行建议</span>
+                    <span id="kpiHealthHint" class="kv-v strong">分析中...</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- KPI 2: Queue -->
+            <div class="card kpi-card">
+              <div class="kpi-top">
+                <div>
+                  <div class="kpi-title">霍尔果斯公路排号</div>
+                  <div class="kpi-sub">哈方货车预约（努尔饶尔）</div>
+                </div>
+                <span id="kpiQueueTag" class="status-pill pill-neutral">读取中</span>
+              </div>
+              <div class="kpi-number-row">
+                <span id="kpiQueueCong" class="kpi-num">--</span>
+                <span class="kpi-unit">拥堵度（满100最堵）</span>
+              </div>
+              <div class="kv-grid">
+                <div class="kv-chip" title="普通排队费仅1 MRP，费用低但较难抢">
+                  <span class="kv-k">今日普通号 (1MRP)</span>
+                  <span id="kpiToday1" class="kv-v">--</span>
+                </div>
+                <div class="kv-chip" title="加急通道费100 MRP，适合赶交期的急货">
+                  <span class="kv-k">今日加急号 (100MRP)</span>
+                  <span id="kpiToday100" class="kv-v">--</span>
+                </div>
+                <div class="kv-chip full">
+                  <span class="kv-k">最早可预约日期</span>
+                  <span id="kpiFirstSlot" class="kv-v primary">--</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- KPI 3: Weather -->
+            <div class="card kpi-card">
+              <div class="kpi-top">
+                <div>
+                  <div class="kpi-title">口岸实时天气与路况</div>
+                  <div class="kpi-sub">监测大风、暴雪与大雾风险</div>
+                </div>
+                <span id="kpiWeatherTag" class="status-pill pill-neutral">读取中</span>
+              </div>
+              <div class="kpi-number-row">
+                <span id="kpiTemp" class="kpi-num">--°C</span>
+                <span id="kpiWeatherDesc" class="kpi-unit">霍尔果斯实时天气</span>
+              </div>
+              <div class="kv-grid">
+                <div class="kv-chip" title="阵风超过40 km/h时高箱货车及吊装需注意安全">
+                  <span class="kv-k">阵风风速</span>
+                  <span class="kv-v"><span id="kpiGust">--</span> km/h</span>
+                </div>
+                <div class="kv-chip" title="能见度低于3 km可能有大雾影响通行">
+                  <span class="kv-k">公路能见度</span>
+                  <span class="kv-v"><span id="kpiVis">--</span> km</span>
+                </div>
+                <div class="kv-chip full">
+                  <span class="kv-k">沿线4节点天气状态</span>
+                  <span id="kpiWarnCountText" class="kv-v">读取中</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- KPI 4: FX -->
+            <div class="card kpi-card">
+              <div class="kpi-top">
+                <div>
+                  <div class="kpi-title">跨境结算实时汇率</div>
+                  <div id="kpiFxExplain" class="kpi-sub">运费报价与中哈换汇参考</div>
+                </div>
+                <span id="kpiFxBadge" class="status-pill pill-blue">CNY 基准</span>
+              </div>
+              <div class="kpi-number-row">
+                <span id="kpiKzt" class="kpi-num">--</span>
+                <span class="kpi-unit">坚戈 / 1元人民币</span>
+              </div>
+              <div class="kv-grid">
+                <div class="kv-chip">
+                  <span class="kv-k">1 美元折合</span>
+                  <span class="kv-v"><span id="kpiUsd">--</span> 元</span>
+                </div>
+                <div class="kv-chip">
+                  <span class="kv-k">1 欧元折合</span>
+                  <span class="kv-v"><span id="kpiEur">--</span> 元</span>
+                </div>
+                <div class="kv-chip full">
+                  <span class="kv-k">100 俄罗斯卢布折合</span>
+                  <span class="kv-v"><span id="kpiRub">--</span> 元人民币</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Middle Row: CarGoRuqsat 60-day Matrix + Right Alerts/Milestones -->
+          <div class="layout-main-side">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中哈 5 大公路口岸未来 60 天电子排号日历</h2>
+                  <p class="card-desc">
+                    数据直连哈萨克斯坦 CarGoRuqsat 官方平台。<strong>每个小方格代表未来 1 天</strong>（从左到右共 60 天），鼠标移到方格上可看当天普通号/加急号余量。
+                  </p>
+                </div>
+                <div class="legend-strip">
+                  <span class="lg"><i class="dot lv1"></i>约满拥堵</span>
+                  <span class="lg"><i class="dot lv2"></i>名额紧张</span>
+                  <span class="lg"><i class="dot lv3"></i>排队适中</span>
+                  <span class="lg"><i class="dot lv4"></i>空位宽松</span>
+                </div>
+              </div>
+              <div id="queueMatrixContainer" class="queue-list">
+                <div class="empty-box">正在同步 5 大中哈公路口岸 60 天排号数据...</div>
+              </div>
+            </div>
+
+            <div class="side-stack">
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2 class="card-title">异常预警动态</h2>
+                    <p class="card-desc">放号变动、拥堵约满、极端天气自动记录</p>
+                  </div>
+                  <button id="btnQuickMarkRead" class="link-btn">全部标为已读</button>
+                </div>
+                <div id="overviewAlerts" class="alert-list compact">
+                  <div class="empty-box">当前无异常预警</div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2 class="card-title">班列与口岸过货关键数据</h2>
+                    <p class="card-desc">自动提炼自官方与主流媒体最新报道</p>
+                  </div>
+                </div>
+                <div id="milestonesBox" class="milestone-grid">
+                  <div class="empty-box">正在提炼最新数据...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Row: Weather Corridor + FX Table/Converter -->
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中哈物流走廊 4 节点实时气象（东 ➔ 西）</h2>
+                  <p class="card-desc">覆盖货物出境全链路：霍尔果斯 ➔ 努尔饶尔 ➔ 阿腾科里 ➔ 阿拉木图</p>
+                </div>
+              </div>
+              <div id="weatherNodesGrid" class="weather-grid">
+                <div class="empty-box">正在获取沿线气象数据...</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">跨境结算汇率明细与运费换算</h2>
+                  <p class="card-desc" id="fxUpdatedText">正在同步汇率...</p>
+                </div>
+              </div>
+              <div class="fx-calc">
+                <div class="fx-calc-label">快速换算（输入运费金额实时折算）</div>
+                <div class="fx-calc-row">
+                  <input id="fxAmount" type="number" value="10000" min="0" step="100" class="input fx-num" />
+                  <select id="fxFrom" class="input fx-sel">
+                    <option value="CNY">CNY 人民币</option>
+                    <option value="KZT">KZT 哈国坚戈</option>
+                    <option value="USD">USD 美元</option>
+                    <option value="EUR">EUR 欧元</option>
+                    <option value="RUB">RUB 卢布</option>
+                  </select>
+                  <span class="fx-sep">换算为</span>
+                  <select id="fxTo" class="input fx-sel">
+                    <option value="KZT" selected>KZT 哈国坚戈</option>
+                    <option value="CNY">CNY 人民币</option>
+                    <option value="USD">USD 美元</option>
+                    <option value="EUR">EUR 欧元</option>
+                    <option value="RUB">RUB 卢布</option>
+                  </select>
+                  <div id="fxResult" class="fx-out">= --</div>
+                </div>
+              </div>
+              <div id="fxTableWrap"></div>
+            </div>
+          </div>
+
+          <!-- Official Quick Portals -->
+          <div id="quickLinksBar" class="quick-bar"></div>
+
+          <!-- Latest Intelligence Preview -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">最新口岸政策与物流情报</h2>
+                <p class="card-desc">自动按海关政策、中欧班列、公路/TIR 分类打标，点击任意条目直接查阅原文</p>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="switchTab('news')">查看全部资讯 →</button>
+            </div>
+            <div id="overviewNewsList" class="news-two-col"></div>
+          </div>
+        </section>
+
+        <!-- TAB 2: NEWS -->
+        <section id="panel-news" class="panel">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">政策公告与全网物流资讯库</h2>
+                <p class="card-desc">支持按业务板块筛选、关键词检索及一键导出 Excel 表格（CSV）</p>
+              </div>
+              <button id="btnExportCsv" class="btn btn-outline btn-sm">导出 CSV 表格</button>
+            </div>
+            <div class="news-controls">
+              <div class="seg-group" id="newsCatPills">
+                <button class="seg-btn active" data-cat="all">全部动态</button>
+                <button class="seg-btn" data-cat="important">重点预警</button>
+                <button class="seg-btn" data-cat="customs">海关与政策</button>
+                <button class="seg-btn" data-cat="railway">中欧班列/铁路</button>
+                <button class="seg-btn" data-cat="highway">公路/TIR/商品车</button>
+                <button class="seg-btn" data-cat="kz_border">哈方边境动态</button>
+                <button class="seg-btn" data-cat="alert_watch">排队与通报</button>
+              </div>
+              <input id="newsSearchInput" type="search" class="input search-box" placeholder="搜索标题、来源或标签（如：班列、努尔饶尔、海关）..." />
+            </div>
+            <div id="fullNewsList" class="news-stack"></div>
+          </div>
+        </section>
+
+        <!-- TAB 3: ALERTS -->
+        <section id="panel-alerts" class="panel">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">实时预警与桌面弹窗日志</h2>
+                <p class="card-desc">涵盖排号放号/约满、极端气象、新闻关键词命中与汇率异动 4 类提醒</p>
+              </div>
+              <div class="btn-group">
+                <button id="btnTestToast" class="btn btn-outline btn-sm">测试桌面弹窗</button>
+                <button id="btnMarkAllRead" class="btn btn-primary btn-sm">全部标为已读</button>
+              </div>
+            </div>
+            <div id="fullAlertsList" class="alert-list"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: DISPATCH NOTES -->
+        <section id="panel-notes" class="panel">
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">录入一线现场情报 / 车队群通报</h2>
+                  <p class="card-desc">记录报关行、司机或货代群反馈的实时排队、查验与运价，导出简报时自动附带</p>
+                </div>
+              </div>
+              <form id="noteForm" class="form-stack">
+                <div class="form-two">
+                  <label class="field">
+                    <span>情报标签</span>
+                    <select id="noteTag" class="input">
+                      <option value="车队排号">车队排号</option>
+                      <option value="海关查验">海关查验</option>
+                      <option value="班列动态">班列动态</option>
+                      <option value="运费行情">运费行情</option>
+                      <option value="口岸通知">口岸通知</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>记录人 / 信息来源</span>
+                    <input id="noteAuthor" type="text" class="input" value="一线调度" placeholder="如：报关行 / 车队微信群" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>情况详情</span>
+                  <textarea id="noteContent" class="input textarea" rows="4" placeholder="例如：今日霍尔果斯公路口岸哈方摆渡车排队约1.5公里，果蔬绿通正常放行，至阿拉木图整车运费报价..." required></textarea>
+                </label>
+                <div>
+                  <button type="submit" class="btn btn-primary">保存到本地台账</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">台账历史记录</h2>
+                  <p class="card-desc">持久化保存在本地 SQLite 数据库</p>
+                </div>
+              </div>
+              <div id="notesList" class="notes-stack"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: SETTINGS -->
+        <section id="panel-settings" class="panel">
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">监测周期与预警规则设置</h2>
+                  <p class="card-desc">修改后点击保存立即生效</p>
+                </div>
+              </div>
+              <form id="settingsForm" class="form-stack">
+                <div class="form-two">
+                  <label class="field">
+                    <span>自动刷新间隔（分钟，2–120）</span>
+                    <input id="setPollInterval" type="number" min="2" max="120" class="input" />
+                  </label>
+                  <label class="field">
+                    <span>汇率波动预警阈值（%）</span>
+                    <input id="setFxThreshold" type="number" min="0.1" max="20" step="0.1" class="input" />
+                  </label>
+                </div>
+
+                <div class="check-grid">
+                  <label class="check-item"><input id="setDesktopNotify" type="checkbox" /><span>开启 Windows 右下角桌面弹窗</span></label>
+                  <label class="check-item"><input id="setSound" type="checkbox" /><span>弹窗提醒播放提示音</span></label>
+                  <label class="check-item"><input id="setMinToTray" type="checkbox" /><span>关闭窗口时最小化到系统托盘</span></label>
+                  <label class="check-item"><input id="setAlertSlot" type="checkbox" /><span>霍尔果斯放号 / 约满提醒</span></label>
+                  <label class="check-item"><input id="setAlertWeather" type="checkbox" /><span>极端天气（暴雪/大风/大雾）预警</span></label>
+                  <label class="check-item"><input id="setAlertKeyword" type="checkbox" /><span>新闻命中重点预警词提醒</span></label>
+                </div>
+
+                <label class="field">
+                  <span>重点监测预警词（逗号或换行分隔）</span>
+                  <textarea id="setKeywords" class="input textarea" rows="3"></textarea>
+                </label>
+
+                <label class="field">
+                  <span>自定义扩展 RSS 订阅链接（可选，每行一个）</span>
+                  <textarea id="setCustomRss" class="input textarea" rows="3" placeholder="输入任意 http/https RSS 订阅地址"></textarea>
+                </label>
+
+                <div class="btn-group">
+                  <button type="submit" class="btn btn-primary">保存设置</button>
+                  <button type="button" id="btnSettingsTestToast" class="btn btn-outline">测试弹窗</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">数据源实时连通状态</h2>
+                  <p class="card-desc">展示各采集通道的最近连通状态与拉取条数</p>
+                </div>
+              </div>
+              <div id="feedHealthList" class="health-stack"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Beginner Metric Guide Modal -->
+  <div id="guideModal" class="modal-mask hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h2>指标说明与新手指南</h2>
+          <p class="card-desc">用最通俗的语言说明页面上的每个物流指标</p>
+        </div>
+        <button id="btnCloseGuide" class="btn btn-outline btn-sm">关闭</button>
+      </div>
+      <div class="guide-grid">
+        <div class="guide-card">
+          <div class="guide-title">1. CarGoRuqsat 电子排号是什么？</div>
+          <p>哈萨克斯坦官方的“货车过关预约排队系统”。从霍尔果斯公路口岸出境前往哈方（对面是努尔饶尔口岸）的货车，必须先在此系统约号排队才能过关。</p>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title">2. 普通号 (1 MRP) 与加急号 (100 MRP)</div>
+          <p><strong>普通号 (1 MRP)</strong>：官方基础排队费，成本很低但非常紧俏。<br/><strong>加急号 (100 MRP)</strong>：官方快速通道，费用高但较易约到，适合赶交期的急货。</p>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title">3. 60 天彩色方格怎么看？</div>
+          <p>每个口岸右侧 60 个小格对应<strong>今天至未来 60 天</strong>：红=已约满、橙=紧张、蓝=适中、绿=宽松。霍尔果斯拥堵时，可直接看标有「推荐分流」的阿拉山口、巴克图或吉木乃口岸。</p>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title">4. 走廊 4 个气象节点含义</div>
+          <p><strong>霍尔果斯</strong>（中方口岸）➔ <strong>努尔饶尔</strong>（哈方公路口岸）➔ <strong>阿腾科里</strong>（中欧/中亚班列铁路换装站）➔ <strong>阿拉木图</strong>（哈国核心分拨中心）。</p>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title">5. 汇率中的“中行买入 / 卖出价”</div>
+          <p>国内特供版直连<strong>中国银行官方外汇牌价</strong>：买入价＝银行向您收购外币的价格；卖出价＝您用人民币向银行购汇的价格；上方换算器可直接折算运费。</p>
+        </div>
+        <div class="guide-card">
+          <div class="guide-title">6. 托盘后台监测与弹窗</div>
+          <p>点击窗口关闭按钮会默认最小化至电脑右下角托盘继续监测；出现放号、极端天气或重要新闻会自动弹出系统通知，托盘图标也会出现未读红点提示。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Heatmap Hover Tooltip -->
+  <div id="slotTooltip" class="slot-tooltip hidden"></div>
+
+  <!-- In-App Toast Stack -->
+  <div id="toastStack" class="toast-stack"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
