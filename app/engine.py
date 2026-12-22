@@ -15,6 +15,7 @@ from .collectors.cargoruqsat import fetch_cargoruqsat_queue
 from .collectors.commodities import fetch_commodity_prices
 from .collectors.fx import fetch_fx_rates
 from .collectors.news import extract_milestones, fetch_all_news
+from .collectors.railway import fetch_railway_status
 from .collectors.weather import fetch_corridor_weather
 from . import config
 from .config import EXPORT_DIR
@@ -162,8 +163,21 @@ class MonitorEngine:
                 fx_data = fut_fx.result()
                 news_data = fut_news.result()
 
-            # Fetch live import/export commodity prices enriched with latest FX rates
-            comm_data = fetch_commodity_prices(fx_data if fx_data.get("status") == "ok" else prev_fx)
+            # Persist news first so DB always has historical railway items as fallback
+            self.last_feed_statuses = news_data.get("feed_statuses", [])
+            new_news = self.db.upsert_news_items(news_data.get("items", []))
+            rail_fallback_pool = list(news_data.get("items", [])) + self.db.list_news(category="railway", limit=24)
+
+            # Fetch live import/export commodity prices & China-Europe rail status
+            with ThreadPoolExecutor(max_workers=2) as pool2:
+                fut_comm = pool2.submit(fetch_commodity_prices, fx_data if fx_data.get("status") == "ok" else prev_fx)
+                fut_rail = pool2.submit(
+                    fetch_railway_status,
+                    weather_data if weather_data.get("status") == "ok" else None,
+                    rail_fallback_pool,
+                )
+                comm_data = fut_comm.result()
+                rail_data = fut_rail.result()
 
             # Persist snapshots
             if queue_data.get("status") == "ok":
@@ -174,9 +188,8 @@ class MonitorEngine:
                 self.db.save_fx_snapshot(fx_data)
             if comm_data.get("status") == "ok":
                 self.db.save_commodity_snapshot(comm_data)
-
-            self.last_feed_statuses = news_data.get("feed_statuses", [])
-            new_news = self.db.upsert_news_items(news_data.get("items", []))
+            if rail_data.get("status") == "ok":
+                self.db.save_railway_snapshot(rail_data)
 
             # Evaluate alert rules
             created_alerts = self._evaluate_alerts(
@@ -204,6 +217,7 @@ class MonitorEngine:
                 "fx_status": fx_data.get("status"),
                 "commodities_status": comm_data.get("status"),
                 "commodities_count": comm_data.get("count", 0),
+                "railway_status": rail_data.get("status"),
             }
             self.broadcast("data_updated", summary)
             return summary
@@ -404,6 +418,8 @@ class MonitorEngine:
         fx = self.db.get_latest_fx()
         commodities = self.db.get_latest_commodities()
         custom_prices = self.db.list_custom_prices()
+        railway = self.db.get_latest_railway()
+        rail_shipments = self.db.list_rail_shipments()
         news_all = self.db.list_news(limit=80)
         news_counts = self.db.get_news_counts()
         alerts = self.db.list_alerts(limit=40)
@@ -436,6 +452,8 @@ class MonitorEngine:
             "fx_history": self.db.get_fx_history(24),
             "commodities": commodities,
             "custom_prices": custom_prices,
+            "railway": railway,
+            "rail_shipments": rail_shipments,
             "news": news_all,
             "news_counts": news_counts,
             "milestones": extract_milestones(news_all),
@@ -543,6 +561,20 @@ class MonitorEngine:
                     f"| {d_lbl} | {c['name_zh']} | {c['price']} {c['unit_zh']} | {c['change_pct']:+.2f}% | "
                     f"{c.get('price_cny') or '--'} | {c.get('price_usd') or '--'} | {c['exchange']} |"
                 )
+
+        rail = ov.get("railway") or {}
+        if rail.get("kpis"):
+            rk = rail["kpis"]
+            rt = rail.get("transfer") or {}
+            lines.extend([
+                "",
+                "## 七、霍尔果斯铁路口岸 · 中欧（中亚）班列实施情况",
+                "",
+                f"- **年度累计通行量**：{rk.get('ytd_label', '--')}（日均约 {rk.get('avg_daily_trains', '--')} 列）",
+                f"- **常态化开行线路**：{rk.get('routes_count', '--')} 条（通达 {rk.get('countries_count', '--')} 国 {rk.get('cities_count', '--')} 城，含 {rk.get('timetable_routes', '--')} 条全程时刻表线路）",
+                f"- **阿腾科里换装作业状态**：{rt.get('label', '--')} — {rt.get('detail', '')}",
+                "",
+            ])
 
         content = "\n".join(lines)
         try:

@@ -137,6 +137,25 @@ class Database:
                     terms TEXT NOT NULL DEFAULT 'DAP 霍尔果斯',
                     note TEXT DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS railway_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fetched_at TEXT NOT NULL,
+                    ytd_trains INTEGER DEFAULT 0,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_rail_fetched ON railway_snapshots(fetched_at DESC);
+
+                CREATE TABLE IF NOT EXISTS rail_shipments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    updated_at TEXT NOT NULL,
+                    container_no TEXT NOT NULL,
+                    route_name TEXT NOT NULL,
+                    cargo_desc TEXT DEFAULT '',
+                    stage TEXT NOT NULL DEFAULT '已发运',
+                    eta TEXT DEFAULT '',
+                    note TEXT DEFAULT ''
+                );
                 """
             )
             # Ensure defaults exist
@@ -551,3 +570,67 @@ class Database:
     def delete_custom_price(self, item_id: int) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM custom_commodity_prices WHERE id = ?", (item_id,))
+
+    # ---------- China-Europe Railway Snapshots & Shipment Tracking ----------
+    def save_railway_snapshot(self, payload: dict[str, Any]) -> None:
+        ytd = int((payload.get("kpis") or {}).get("ytd_trains", 0))
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO railway_snapshots (fetched_at, ytd_trains, payload_json) VALUES (?, ?, ?)",
+                (payload.get("fetched_at", now_bjt_iso()), ytd, json.dumps(payload, ensure_ascii=False)),
+            )
+            conn.execute(
+                "DELETE FROM railway_snapshots WHERE id NOT IN (SELECT id FROM railway_snapshots ORDER BY id DESC LIMIT 100)"
+            )
+
+    def get_latest_railway(self) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM railway_snapshots ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            return json.loads(row["payload_json"]) if row else None
+
+    def add_rail_shipment(
+        self,
+        container_no: str,
+        route_name: str,
+        cargo_desc: str = "",
+        stage: str = "已发运",
+        eta: str = "",
+        note: str = "",
+    ) -> dict[str, Any]:
+        ts = now_bjt_iso()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO rail_shipments (updated_at, container_no, route_name, cargo_desc, stage, eta, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ts, container_no.strip(), route_name.strip(), cargo_desc.strip(), stage.strip(), eta.strip(), note.strip()),
+            )
+            return {
+                "id": cur.lastrowid,
+                "updated_at": ts,
+                "container_no": container_no.strip(),
+                "route_name": route_name.strip(),
+                "cargo_desc": cargo_desc.strip(),
+                "stage": stage.strip(),
+                "eta": eta.strip(),
+                "note": note.strip(),
+            }
+
+    def list_rail_shipments(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM rail_shipments ORDER BY id DESC LIMIT 100").fetchall()
+            return [dict(r) for r in rows]
+
+    def update_rail_shipment_stage(self, item_id: int, stage: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE rail_shipments SET stage = ?, updated_at = ? WHERE id = ?",
+                (stage.strip(), now_bjt_iso(), item_id),
+            )
+
+    def delete_rail_shipment(self, item_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM rail_shipments WHERE id = ?", (item_id,))

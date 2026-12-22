@@ -30,6 +30,11 @@
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
           <span data-i18n="navOverview">总览看板</span>
         </button>
+        <button class="nav-item" data-tab="railway">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="14" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><path d="M8 15h.01"/><path d="M16 15h.01"/></svg>
+          <span data-i18n="navRailway">中欧班列实况</span>
+          <span id="tabRailCount" class="nav-count">91</span>
+        </button>
         <button class="nav-item" data-tab="commodities">
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
           <span data-i18n="navCommodities">进出口商品价格</span>
@@ -363,6 +368,20 @@
             </div>
           </div>
 
+          <!-- China-Europe Freight Train Overview Strip -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">霍尔果斯铁路口岸 · 中欧（中亚）班列实施与运行速览</h2>
+                <p class="card-desc">实时追踪年度通行量、常态化开行线路、全程时刻表及霍尔果斯 ⇄ 阿腾科里宽轨换装作业状态</p>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="switchTab('railway')">查看班列线路与实施详情 →</button>
+            </div>
+            <div id="overviewRailStrip" class="comm-summary-strip">
+              <div class="empty-box">正在同步中欧班列运行实况...</div>
+            </div>
+          </div>
+
           <!-- Import/Export Commodity Prices Preview Strip -->
           <div class="card">
             <div class="card-head">
@@ -390,6 +409,110 @@
               <button class="btn btn-outline btn-sm" onclick="switchTab('news')" data-i18n="btnAllNews">查看全部资讯 →</button>
             </div>
             <div id="overviewNewsList" class="news-two-col"></div>
+          </div>
+        </section>
+
+        <!-- TAB: CHINA-EUROPE FREIGHT TRAIN -->
+        <section id="panel-railway" class="panel">
+          <!-- Top 4 Rail KPI Cards -->
+          <div id="railKpiStrip" class="comm-summary-strip"></div>
+
+          <!-- Core West Corridor Routes Table -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">霍尔果斯铁路口岸 · 中欧（中亚）班列核心干线与时效一览</h2>
+                <p class="card-desc">经由霍尔果斯国境站 ➔ 哈萨克斯坦阿腾科里（Altynkol）换装站的主要西通道干线与全程时刻表情况</p>
+              </div>
+              <div class="btn-group">
+                <a class="btn btn-outline btn-sm" href="https://www.95306.cn/" target="_blank" rel="noopener" style="text-decoration:none">95306 铁路运单查询 ↗</a>
+              </div>
+            </div>
+            <div id="railRoutesWrap" class="table-scroll"></div>
+          </div>
+
+          <!-- Reforms & Implementation Progress + Live Rail Bulletins -->
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">口岸重点改革与提效实施进展</h2>
+                  <p class="card-desc">海关与铁路部门在霍尔果斯口岸落地的提速、扩编与数字化通关举措</p>
+                </div>
+              </div>
+              <div id="railReformsList" class="notes-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中欧（中亚）班列最新专项动态</h2>
+                  <p class="card-desc">实时汇总霍尔果斯铁路口岸与阿腾科里换装站最新官方通报</p>
+                </div>
+              </div>
+              <div id="railBulletinsList" class="notes-stack"></div>
+            </div>
+          </div>
+
+          <!-- Enterprise Rail Container / Shipment Tracking Book -->
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">企业班列在途运单 / 箱号跟踪登记</h2>
+                  <p class="card-desc">登记贵司经霍尔果斯发运的班列集装箱，一屏跟踪换装、清关与预计到达节点</p>
+                </div>
+              </div>
+              <form id="railShipmentForm" class="form-stack">
+                <div class="form-two">
+                  <label class="field">
+                    <span>集装箱号 / 运单号</span>
+                    <input id="rsContainer" type="text" class="input" placeholder="如：CRXU 8832145 / 75012次" required />
+                  </label>
+                  <label class="field">
+                    <span>开行线路</span>
+                    <input id="rsRoute" type="text" class="input" placeholder="如：西安 ➔ 霍尔果斯 ➔ 阿拉木图" required />
+                  </label>
+                </div>
+                <div class="form-three">
+                  <label class="field">
+                    <span>货物品名</span>
+                    <input id="rsCargo" type="text" class="input" placeholder="如：汽车配件 / 光伏组件" />
+                  </label>
+                  <label class="field">
+                    <span>当前所处节点</span>
+                    <select id="rsStage" class="input">
+                      <option value="国内已发运">国内已发运</option>
+                      <option value="抵霍尔果斯待放行">抵霍尔果斯待放行</option>
+                      <option value="阿腾科里换装中">阿腾科里换装中</option>
+                      <option value="境外铁路在途">境外铁路在途</option>
+                      <option value="已抵目的站">已抵目的站</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>预计到达 (ETA)</span>
+                    <input id="rsEta" type="text" class="input" placeholder="如：12月30日" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>调度备注</span>
+                  <input id="rsNote" type="text" class="input" placeholder="如：全程时刻表班列，已通过95306预申报" />
+                </label>
+                <div>
+                  <button type="submit" class="btn btn-primary">登记在途班列</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">在途班列跟踪台账</h2>
+                  <p class="card-desc">可直接下拉更新最新所处节点（持久化保存于本地数据库）</p>
+                </div>
+              </div>
+              <div id="railShipmentsList" class="notes-stack"></div>
+            </div>
           </div>
         </section>
 

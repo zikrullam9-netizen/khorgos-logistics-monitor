@@ -47,6 +47,19 @@ class CustomPriceCreate(BaseModel):
     note: str = ""
 
 
+class RailShipmentCreate(BaseModel):
+    container_no: str
+    route_name: str
+    cargo_desc: str = ""
+    stage: str = "已发运"
+    eta: str = ""
+    note: str = ""
+
+
+class RailShipmentStagePatch(BaseModel):
+    stage: str
+
+
 def create_app(engine: MonitorEngine) -> FastAPI:
     app = FastAPI(title=config.get_app_name(), version="1.0.0")
     app.add_middleware(
@@ -183,6 +196,40 @@ def create_app(engine: MonitorEngine) -> FastAPI:
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"
         }
         return PlainTextResponse(content, media_type="text/csv; charset=utf-8", headers=headers)
+
+    @app.get("/api/railway")
+    async def api_railway():
+        return {
+            "railway": engine.db.get_latest_railway(),
+            "shipments": engine.db.list_rail_shipments(),
+        }
+
+    @app.post("/api/rail-shipments")
+    async def api_add_rail_shipment(body: RailShipmentCreate):
+        if not body.container_no.strip():
+            return JSONResponse({"error": "箱号/运单号不能为空"}, status_code=400)
+        item = engine.db.add_rail_shipment(
+            container_no=body.container_no,
+            route_name=body.route_name,
+            cargo_desc=body.cargo_desc,
+            stage=body.stage,
+            eta=body.eta,
+            note=body.note,
+        )
+        engine.broadcast("rail_shipment_updated", item)
+        return item
+
+    @app.patch("/api/rail-shipments/{item_id}")
+    async def api_patch_rail_shipment(item_id: int, body: RailShipmentStagePatch):
+        engine.db.update_rail_shipment_stage(item_id, body.stage)
+        engine.broadcast("rail_shipment_updated", {"id": item_id, "stage": body.stage})
+        return {"ok": True}
+
+    @app.delete("/api/rail-shipments/{item_id}")
+    async def api_delete_rail_shipment(item_id: int):
+        engine.db.delete_rail_shipment(item_id)
+        engine.broadcast("rail_shipment_updated", {"deleted_id": item_id})
+        return {"ok": True}
 
     @app.get("/api/export/markdown")
     async def api_export_markdown():

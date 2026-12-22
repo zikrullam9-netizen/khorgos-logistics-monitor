@@ -138,6 +138,7 @@ updateClocks();
 function updatePageTitle() {
   const map = {
     overview: "pageOverview",
+    railway: "pageRailway",
     commodities: "pageCommodities",
     news: "pageNews",
     alerts: "pageAlerts",
@@ -240,6 +241,7 @@ function renderAll(ov) {
   renderPlainSummary(ov);
   renderKPIs(ov);
   renderQueueMatrix(ov.queue);
+  renderRailway(ov.railway, ov.rail_shipments || []);
   renderCommodities(ov.commodities, ov.custom_prices || []);
   renderWeather(ov.weather);
   renderFX(ov.fx);
@@ -253,6 +255,7 @@ function renderAll(ov) {
   const newsCount = (ov.news_counts && ov.news_counts.all) || (ov.news || []).length;
   $("tabNewsCount").textContent = newsCount;
   $("tabCommCount").textContent = (ov.commodities && ov.commodities.count) || 0;
+  $("tabRailCount").textContent = (ov.railway && ov.railway.kpis && ov.railway.kpis.routes_count) || 91;
   if (state.activeTab === "news") loadFilteredNews();
 }
 
@@ -319,6 +322,16 @@ function renderPlainSummary(ov) {
       parts.push(`Commodities: <strong>${comm.count}</strong> tracked (Top: ${escapeHtml(getCommodityName(tg))} ${tg.change_pct >= 0 ? "+" : ""}${tg.change_pct}%)`);
     }
     pills.push({ k: t("navCommodities"), v: `${comm.count}`, c: "var(--brand)" });
+  }
+
+  const rail = ov.railway;
+  if (rail && rail.kpis) {
+    if (state.lang === "zh") {
+      parts.push(`中欧班列年内累计通行 <strong>${escapeHtml(rail.kpis.ytd_label)}</strong>（${rail.kpis.routes_count}条线路，阿腾科里：${escapeHtml(rail.transfer?.label || "正常")}）`);
+    } else {
+      parts.push(`China-Europe Rail YTD: <strong>${rail.kpis.ytd_trains}+</strong> (${rail.kpis.routes_count} routes)`);
+    }
+    pills.push({ k: t("navRailway"), v: rail.kpis.ytd_label, c: "var(--green)" });
   }
 
   if (fx && fx.rates) {
@@ -441,6 +454,205 @@ function renderKPIs(ov) {
     if (byCode.RUB) $("kpiRub").textContent = byCode.RUB.cny_per_unit.toFixed(2);
   }
 }
+
+// ---------- China-Europe Freight Train Operations ----------
+function renderRailway(rail, shipments) {
+  const ovStrip = $("overviewRailStrip");
+  const kpiStrip = $("railKpiStrip");
+  const routesWrap = $("railRoutesWrap");
+  const reformsBox = $("railReformsList");
+  const bulletinsBox = $("railBulletinsList");
+
+  if (!rail || !rail.kpis) {
+    ovStrip.innerHTML = '<div class="empty-box">正在同步霍尔果斯铁路口岸中欧班列数据...</div>';
+    kpiStrip.innerHTML = "";
+    routesWrap.innerHTML = '<div class="empty-box">暂无线路数据</div>';
+    renderRailShipments(shipments);
+    return;
+  }
+
+  const k = rail.kpis;
+  const tr = rail.transfer || {};
+  const trCls = tr.level === "critical" ? "tag-critical" : tr.level === "high" ? "tag-high" : tr.level === "medium" ? "tag-medium" : "tag-low";
+
+  const cardsHtml = `
+    <div class="cs-card" style="cursor:pointer" onclick="switchTab('railway')">
+      <div class="cs-k">年内累计通行中欧（中亚）班列</div>
+      <div class="cs-v" style="color:var(--brand)">${escapeHtml(k.ytd_label)}</div>
+      <div class="cs-sub">日均约 ${k.avg_daily_trains} 列 · 来源：${escapeHtml(k.ytd_source)}</div>
+    </div>
+    <div class="cs-card" style="cursor:pointer" onclick="switchTab('railway')">
+      <div class="cs-k">常态化开行线路与覆盖网络</div>
+      <div class="cs-v">${k.routes_count} 条 <span style="font-size:12px;color:var(--text-muted)">${k.countries_count}国 ${k.cities_count}城</span></div>
+      <div class="cs-sub">含 ${k.timetable_routes} 条固定全程时刻表标杆线路</div>
+    </div>
+    <div class="cs-card" style="cursor:pointer" onclick="switchTab('railway')">
+      <div class="cs-k">单列最大编组与牵引载重</div>
+      <div class="cs-v">${k.max_cars_per_train} 辆 <span style="font-size:12px;color:var(--text-muted)">/ ${k.max_tons_per_train} 吨</span></div>
+      <div class="cs-sub">扩编提质运能提升 10% · 智慧口岸放行</div>
+    </div>
+    <div class="cs-card" style="cursor:pointer" onclick="switchTab('railway')">
+      <div class="cs-k">霍尔果斯 ⇄ 阿腾科里换装作业</div>
+      <div style="margin-top:5px"><span class="status-pill ${trCls}">${escapeHtml(tr.label || "正常高效")}</span></div>
+      <div class="cs-sub" style="margin-top:5px">${escapeHtml(tr.gauge_info || "1435mm ⇄ 1520mm")} · 站距 ${tr.distance_km || 14.3} km</div>
+    </div>`;
+
+  ovStrip.innerHTML = cardsHtml;
+  kpiStrip.innerHTML = cardsHtml;
+
+  // Routes Table
+  const routes = rail.routes || [];
+  routesWrap.innerHTML = `
+    <table class="comm-table">
+      <thead>
+        <tr>
+          <th>开行线路与通道类型</th>
+          <th>国内集结中心 ➔ 哈方换装站</th>
+          <th>目的国家/地区</th>
+          <th>参考时效与班期</th>
+          <th>主力承运货类</th>
+          <th>通道状态</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${routes
+          .map((r) => {
+            const rName = r[`name_${state.lang}`] || r.name_zh;
+            return `
+              <tr>
+                <td>
+                  <div style="font-weight:700;color:var(--text)">${escapeHtml(rName)}</div>
+                  <div class="comm-note">
+                    ${escapeHtml(r.corridor)}
+                    ${r.is_timetable ? '<span class="status-pill pill-blue" style="margin-left:5px;padding:0 6px;font-size:10px">全程时刻表</span>' : ""}
+                  </div>
+                </td>
+                <td>
+                  <div style="font-weight:600;color:var(--text-2)">${escapeHtml(r.hub_cn)}</div>
+                  <div class="comm-note">换装：${escapeHtml(r.transfer_kz)}</div>
+                </td>
+                <td style="white-space:nowrap;font-weight:600">${escapeHtml(r.dest)}</td>
+                <td style="white-space:nowrap">
+                  <div style="font-weight:800;color:var(--brand)">${escapeHtml(r.transit_days)}</div>
+                  <div class="comm-note">${escapeHtml(r.frequency)}</div>
+                </td>
+                <td style="max-width:240px;font-size:12px;color:var(--text-muted)">${escapeHtml(r.cargo_focus)}</td>
+                <td style="white-space:nowrap">
+                  <span class="status-pill tag-${r.status_level || "low"}">${escapeHtml(r.status_label || "正常开行")}</span>
+                </td>
+              </tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table>`;
+
+  // Reforms
+  reformsBox.innerHTML = (rail.reforms || [])
+    .map(
+      (rf) => `
+      <div class="note-item">
+        <div class="note-top">
+          <strong style="color:var(--text);font-size:13px">${escapeHtml(rf.title)}</strong>
+          <span class="status-pill tag-low">${escapeHtml(rf.status)}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:3px">${escapeHtml(rf.impact)}</div>
+      </div>`
+    )
+    .join("");
+
+  // Live Bulletins
+  const bList = rail.bulletins || [];
+  bulletinsBox.innerHTML = bList.length
+    ? bList
+        .slice(0, 12)
+        .map(
+          (b) => `
+          <a class="news-card" href="${escapeHtml(b.url)}" target="_blank" rel="noopener">
+            <div class="news-title">${escapeHtml(b.title)}</div>
+            ${b.summary ? `<div class="news-summary">${escapeHtml(b.summary)}</div>` : ""}
+            <div class="news-meta">
+              <span class="news-src">${escapeHtml(b.source)}</span>
+              <span>· ${escapeHtml(b.date)}</span>
+            </div>
+          </a>`
+        )
+        .join("")
+    : '<div class="empty-box">暂无专项班列动态</div>';
+
+  renderRailShipments(shipments);
+}
+
+function renderRailShipments(items) {
+  const box = $("railShipmentsList");
+  if (!items || !items.length) {
+    box.innerHTML = '<div class="empty-box">暂无登记的在途班列，可在左侧录入集装箱号/运单号以便实时跟踪节点</div>';
+    return;
+  }
+  const stages = ["国内已发运", "抵霍尔果斯待放行", "阿腾科里换装中", "境外铁路在途", "已抵目的站"];
+  box.innerHTML = items
+    .map(
+      (s) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <strong style="color:var(--brand);font-size:13.5px">${escapeHtml(s.container_no)}</strong>
+            <span style="margin-left:8px;font-weight:700;color:var(--text)">${escapeHtml(s.route_name)}</span>
+          </div>
+          <button class="link-btn" style="color:var(--red)" onclick="deleteRailShipment(${s.id})">删除</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <select class="input" style="padding:3px 8px;font-size:12px;font-weight:700" onchange="updateRailStage(${s.id}, this.value)">
+            ${stages.map((st) => `<option value="${st}" ${s.stage === st ? "selected" : ""}>${st}</option>`).join("")}
+          </select>
+          ${s.cargo_desc ? `<span class="status-pill pill-neutral">${escapeHtml(s.cargo_desc)}</span>` : ""}
+          ${s.eta ? `<span class="status-pill pill-blue">预计到达：${escapeHtml(s.eta)}</span>` : ""}
+        </div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:5px">${escapeHtml(s.note || "无备注")} · 更新于 ${escapeHtml(s.updated_at.slice(5, 16))}</div>
+      </div>`
+    )
+    .join("");
+}
+
+$("railShipmentForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const container_no = $("rsContainer").value.trim();
+  const route_name = $("rsRoute").value.trim();
+  if (!container_no || !route_name) return;
+  await fetchJSON("/api/rail-shipments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      container_no,
+      route_name,
+      cargo_desc: $("rsCargo").value.trim(),
+      stage: $("rsStage").value,
+      eta: $("rsEta").value.trim(),
+      note: $("rsNote").value.trim(),
+    }),
+  });
+  $("rsContainer").value = "";
+  $("rsRoute").value = "";
+  $("rsCargo").value = "";
+  $("rsEta").value = "";
+  $("rsNote").value = "";
+  showToast("已登记在途班列", `${container_no} 已加入跟踪台账`);
+  loadOverview();
+});
+
+window.updateRailStage = async (id, stage) => {
+  await fetchJSON(`/api/rail-shipments/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stage }),
+  });
+  showToast("节点已更新", `当前状态已变更：${stage}`);
+  loadOverview();
+};
+
+window.deleteRailShipment = async (id) => {
+  await fetchJSON(`/api/rail-shipments/${id}`, { method: "DELETE" });
+  loadOverview();
+};
 
 // ---------- Commodities Section (Overview Preview + Full Tab + Custom Quotes) ----------
 function renderCommodities(comm, customPrices) {
@@ -1041,6 +1253,11 @@ function renderFeedHealth(ov) {
       detail: ov.queue?.status === "ok" ? `${ov.queue.ports?.length || 0} 个中哈口岸 × 60天排号` : ov.queue?.error || "等待采集",
     },
     {
+      name: "霍尔果斯铁路口岸 · 中欧（中亚）班列监测",
+      status: ov.railway?.status === "ok" ? "ok" : "error",
+      detail: ov.railway?.status === "ok" ? `累计 ${ov.railway.kpis?.ytd_label} · ${ov.railway.kpis?.routes_count} 条线路 · ${ov.railway.bulletins?.length || 0} 条专项动态` : ov.railway?.error || "等待采集",
+    },
+    {
       name: "进出口大宗与农副商品实时价格源",
       status: ov.commodities?.status === "ok" ? "ok" : "error",
       detail: ov.commodities?.status === "ok" ? `${ov.commodities.count || 0} 种重点商品实时行情` : ov.commodities?.error || "等待采集",
@@ -1157,7 +1374,7 @@ function connectSSE() {
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated") {
         loadOverview();
       }
     } catch (err) {
