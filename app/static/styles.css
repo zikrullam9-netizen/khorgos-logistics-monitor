@@ -650,6 +650,80 @@ html, body {
 .textarea { resize: vertical; width: 100%; }
 .form-stack { display: flex; flex-direction: column; gap: 12px; }
 .form-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.form-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+/* Language Selector (Global Edition) */
+.lang-select {
+  height: 33px;
+  padding: 0 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Commodity Prices Overview Strip & Full Table */
+.comm-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.comm-mini-card {
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--subtle-bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+.comm-mini-card:hover { border-color: var(--brand); background: var(--card-bg); }
+.cm-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 5px; }
+.cm-name { font-size: 12.5px; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-price { font-size: 16.5px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.cm-unit { font-size: 10.5px; color: var(--text-dim); margin-top: 2px; }
+.cm-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px; }
+
+.comm-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.cs-card {
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+.cs-k { font-size: 11.5px; color: var(--text-muted); }
+.cs-v { font-size: 20px; font-weight: 800; color: var(--text); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.cs-sub { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+.table-scroll { width: 100%; overflow-x: auto; }
+.comm-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.comm-table th, .comm-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.comm-table th { background: var(--subtle-bg); color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.comm-table tbody tr:hover { background: var(--hover-bg); }
+.comm-note { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+.chg-pill {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.chg-up { background: var(--red-soft); color: var(--red); }
+.chg-down { background: var(--green-soft); color: var(--green); }
+.chg-flat { background: var(--subtle-bg); color: var(--text-muted); }
+
+@media (max-width: 1280px) {
+  .comm-preview-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .comm-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--text-2); }
 
 .check-grid {

@@ -1,20 +1,16 @@
-/* Khorgos Port International Logistics Workbench — Clean Enterprise Client */
+/* Khorgos Port International Logistics Workbench — Multi-Lang + Commodity Prices Client */
 
 const state = {
   overview: null,
+  editionCode: "cn",
+  lang: "zh",
   activeTab: "overview",
   newsCategory: "all",
   newsQuery: "",
+  commFilter: "all",
+  commQuery: "",
   fxRatesMap: { CNY: 1 },
   sse: null,
-};
-
-const PAGE_TITLES = {
-  overview: ["口岸实时总览看板", "霍尔果斯公路/铁路口岸 · 排号、气象、汇率与政策一体化监测"],
-  news: ["政策公告与物流资讯", "海关政策、中欧班列、公路/TIR 与哈方边境动态分类汇总"],
-  alerts: ["异常预警与弹窗日志", "放号变动、拥堵约满、极端天气及重点新闻关键词实时提醒"],
-  notes: ["一线现场调度台账", "记录报关行、车队群现场通报，导出简报时自动合并"],
-  settings: ["数据源状态与系统设置", "配置轮询间隔、弹窗规则、预警词与自定义订阅源"],
 };
 
 const CAT_LABELS = {
@@ -24,6 +20,13 @@ const CAT_LABELS = {
   kz_border: "哈方边境",
   alert_watch: "排队通报",
   custom_rss: "自定义源",
+};
+
+const COMM_CAT_LABELS = {
+  metals: { zh: "金属矿产", en: "Metals", ru: "Металлы", kk: "Металл" },
+  energy: { zh: "能源化工", en: "Energy/Chem", ru: "Энергия", kk: "Энергия" },
+  industry: { zh: "新能源/基建", en: "EV/Steel", ru: "Сталь/Литий", kk: "Өнеркәсіп" },
+  agri: { zh: "粮油农副", en: "Agri-Food", ru: "Агро", kk: "Агро" },
 };
 
 const FX_HINTS = {
@@ -40,9 +43,15 @@ const ALERT_CAT_LABELS = {
   weather: "气象预警",
   news: "突发资讯",
   fx: "汇率异动",
+  commodity: "商品行情",
 };
 
 const $ = (id) => document.getElementById(id);
+
+function t(key) {
+  const dict = (window.I18N && window.I18N[state.lang]) || (window.I18N && window.I18N.zh) || {};
+  return dict[key] !== undefined ? dict[key] : ((window.I18N && window.I18N.zh[key]) || key);
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -52,13 +61,48 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-// ---------- Theme Toggle (Default: Clean Cloud White / Optional: Warm Charcoal Dark) ----------
+// ---------- Multi-Language Application (Global Edition Only) ----------
+function applyLanguage(lang) {
+  const allowed = ["zh", "en", "ru", "kk"];
+  state.lang = state.editionCode === "global" && allowed.includes(lang) ? lang : "zh";
+  if (state.editionCode === "global") {
+    localStorage.setItem("khorgos_global_lang", state.lang);
+  }
+  const sel = $("langSelect");
+  if (sel) sel.value = state.lang;
+
+  // Update all declarative data-i18n elements
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const k = el.getAttribute("data-i18n");
+    const val = t(k);
+    if (typeof val === "string") el.textContent = val;
+  });
+
+  if ($("brandNameText")) $("brandNameText").textContent = t("brandName");
+  if ($("navGroupMain")) $("navGroupMain").textContent = t("navGroupMain");
+  if ($("navGroupOps")) $("navGroupOps").textContent = t("navGroupOps");
+
+  // Update current page header & theme button label
+  updatePageTitle();
+  const curTheme = document.documentElement.getAttribute("data-theme");
+  const tLbl = $("themeToggleText");
+  if (tLbl) tLbl.textContent = curTheme === "dark" ? t("btnLight") : t("btnDark");
+
+  // Re-render dynamic blocks in selected language
+  if (state.overview) {
+    renderAll(state.overview);
+  }
+}
+
+$("langSelect").addEventListener("change", (e) => applyLanguage(e.target.value));
+
+// ---------- Theme Toggle (Default: Cloud White / Optional: Warm Charcoal Dark) ----------
 function applyTheme(theme) {
-  const t = theme === "dark" ? "dark" : "light";
-  document.documentElement.setAttribute("data-theme", t);
-  localStorage.setItem("khorgos_theme_v2", t);
+  const tMode = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", tMode);
+  localStorage.setItem("khorgos_theme_v2", tMode);
   const label = $("themeToggleText");
-  if (label) label.textContent = t === "dark" ? "云白浅色" : "炭灰深色";
+  if (label) label.textContent = tMode === "dark" ? t("btnLight") : t("btnDark");
 }
 applyTheme(localStorage.getItem("khorgos_theme_v2") || "light");
 $("btnThemeToggle").addEventListener("click", () => {
@@ -91,6 +135,22 @@ setInterval(updateClocks, 1000);
 updateClocks();
 
 // ---------- Sidebar Navigation ----------
+function updatePageTitle() {
+  const map = {
+    overview: "pageOverview",
+    commodities: "pageCommodities",
+    news: "pageNews",
+    alerts: "pageAlerts",
+    notes: "pageNotes",
+    settings: "pageSettings",
+  };
+  const pair = t(map[state.activeTab] || "pageOverview");
+  if (Array.isArray(pair)) {
+    $("pageTitle").textContent = pair[0];
+    $("pageSubtitle").textContent = pair[1];
+  }
+}
+
 function switchTab(tabName) {
   state.activeTab = tabName;
   document.querySelectorAll(".nav-item").forEach((b) => {
@@ -99,11 +159,7 @@ function switchTab(tabName) {
   document.querySelectorAll(".panel").forEach((p) => {
     p.classList.toggle("active", p.id === `panel-${tabName}`);
   });
-  const meta = PAGE_TITLES[tabName];
-  if (meta) {
-    $("pageTitle").textContent = meta[0];
-    $("pageSubtitle").textContent = meta[1];
-  }
+  updatePageTitle();
   if (tabName === "news") loadFilteredNews();
 }
 window.switchTab = switchTab;
@@ -136,7 +192,25 @@ async function fetchJSON(url, opts = {}) {
 async function loadOverview() {
   try {
     const data = await fetchJSON("/api/overview");
+    const firstBoot = !state.overview;
     state.overview = data;
+
+    if (data.edition) {
+      state.editionCode = data.edition.code || "cn";
+      const sel = $("langSelect");
+      if (state.editionCode === "global") {
+        sel.classList.remove("hidden");
+        if (firstBoot) {
+          const savedLang = localStorage.getItem("khorgos_global_lang") || "zh";
+          applyLanguage(savedLang);
+          return;
+        }
+      } else {
+        sel.classList.add("hidden");
+        state.lang = "zh";
+      }
+    }
+
     renderAll(data);
   } catch (err) {
     console.error("Failed to load overview:", err);
@@ -146,14 +220,14 @@ async function loadOverview() {
 function renderAll(ov) {
   if (ov.edition) {
     const eb = $("editionBadge");
-    eb.textContent = ov.edition.code === "cn" ? "中国国内特供版" : "全球多语种版";
+    eb.textContent = ov.edition.code === "cn" ? t("edCn") : t("edGlobal");
     eb.title = ov.edition.desc || "";
     eb.className = `ed-tag ed-${ov.edition.code}`;
     if (ov.app_name) document.title = ov.app_name;
   }
   if (ov.quick_links && ov.quick_links.length) {
     $("quickLinksBar").innerHTML =
-      '<span class="quick-lbl">口岸官方直达</span>' +
+      `<span class="quick-lbl">${escapeHtml(t("quickLbl"))}</span>` +
       ov.quick_links
         .map(
           (l) =>
@@ -166,6 +240,7 @@ function renderAll(ov) {
   renderPlainSummary(ov);
   renderKPIs(ov);
   renderQueueMatrix(ov.queue);
+  renderCommodities(ov.commodities, ov.custom_prices || []);
   renderWeather(ov.weather);
   renderFX(ov.fx);
   renderAlerts(ov.alerts || []);
@@ -177,7 +252,17 @@ function renderAll(ov) {
 
   const newsCount = (ov.news_counts && ov.news_counts.all) || (ov.news || []).length;
   $("tabNewsCount").textContent = newsCount;
+  $("tabCommCount").textContent = (ov.commodities && ov.commodities.count) || 0;
   if (state.activeTab === "news") loadFilteredNews();
+}
+
+function getCommodityName(c) {
+  const key = `name_${state.lang}`;
+  return c[key] || c.name_zh || c.name_en || c.symbol;
+}
+
+function getCommodityUnit(c) {
+  return state.lang === "zh" ? c.unit_zh : c.unit_en || c.unit_zh;
 }
 
 function renderPlainSummary(ov) {
@@ -186,59 +271,64 @@ function renderPlainSummary(ov) {
   const q = ov.queue;
   const w = ov.weather;
   const fx = ov.fx;
+  const comm = ov.commodities;
 
   $("summaryUpdateTag").textContent = ov.runtime?.last_refresh_at
-    ? `数据同步于 ${ov.runtime.last_refresh_at.slice(5, 16)}`
-    : "正在同步";
+    ? `${t("lastUpdate")}${ov.runtime.last_refresh_at.slice(5, 16)}`
+    : t("statusRefreshing");
 
   if (q && q.primary) {
     const p = q.primary;
-    const alt = (q.ports || []).find(
-      (x) => !x.is_primary && (x.today_100mrp > 0 || x.today_1mrp > 0)
-    );
-    if (p.today_1mrp === 0 && p.today_100mrp === 0) {
-      parts.push(
-        `霍尔果斯公路口岸当前 <span class="em-red">${escapeHtml(p.status_label)}（拥堵度 ${p.congestion_index}/100）</span>，今日普通/加急排号均已约满，最早可约 <strong>${escapeHtml(p.first_100mrp_date)}</strong>`
-      );
-      if (alt) {
+    const alt = (q.ports || []).find((x) => !x.is_primary && (x.today_100mrp > 0 || x.today_1mrp > 0));
+    if (state.lang === "zh") {
+      if (p.today_1mrp === 0 && p.today_100mrp === 0) {
         parts.push(
-          `急货可考虑分流至 <span class="em-green">${escapeHtml(alt.cn_name)}（今日余号 ${alt.today_1mrp + alt.today_100mrp} 个）</span>`
+          `霍尔果斯公路口岸当前 <span class="em-red">${escapeHtml(p.status_label)}（拥堵度 ${p.congestion_index}/100）</span>，今日排号已约满，最早可约 <strong>${escapeHtml(p.first_100mrp_date)}</strong>`
         );
+        if (alt) {
+          parts.push(`急货建议分流至 <span class="em-green">${escapeHtml(alt.cn_name)}（今日余号 ${alt.today_1mrp + alt.today_100mrp}）</span>`);
+        }
+      } else {
+        parts.push(`霍尔果斯公路口岸当前 <span class="em-green">有余号可约</span>（普通号 ${p.today_1mrp} / 加急号 ${p.today_100mrp}）`);
       }
     } else {
-      parts.push(
-        `霍尔果斯公路口岸当前 <span class="em-green">有余号可约</span>（今日普通号 ${p.today_1mrp} 个，加急号 ${p.today_100mrp} 个）`
-      );
+      parts.push(`Khorgos–Nur Zholy Queue: <strong>${p.congestion_index}/100</strong> (1MRP: ${p.today_1mrp}, 100MRP: ${p.today_100mrp})`);
     }
     pills.push({
-      k: "霍尔果斯排号",
-      v: p.status_label,
+      k: t("kpiQueueTitle"),
+      v: `${p.congestion_index}/100`,
       c: p.status_level === "critical" ? "var(--red)" : p.status_level === "low" ? "var(--green)" : "var(--amber)",
     });
   }
 
   if (w && w.nodes && w.nodes.length > 0) {
     const kh = w.nodes[0];
-    const riskCls = w.overall_risk === "low" ? "em-green" : w.overall_risk === "medium" ? "em-amber" : "em-red";
-    parts.push(
-      `霍尔果斯实时气温 <strong>${kh.temp_c}°C ${escapeHtml(kh.weather_desc)}</strong>，沿线气象评估为 <span class="${riskCls}">${escapeHtml(w.overall_risk_label)}</span>`
-    );
-    pills.push({ k: "霍尔果斯气温", v: `${kh.temp_c}°C ${kh.weather_desc}`, c: "var(--text)" });
+    if (state.lang === "zh") {
+      parts.push(`霍尔果斯气温 <strong>${kh.temp_c}°C ${escapeHtml(kh.weather_desc)}</strong>`);
+    } else {
+      parts.push(`Khorgos Weather: <strong>${kh.temp_c}°C</strong>`);
+    }
+    pills.push({ k: t("kpiWeatherTitle"), v: `${kh.temp_c}°C`, c: "var(--text)" });
+  }
+
+  if (comm && comm.status === "ok" && comm.top_gainer) {
+    const tg = comm.top_gainer;
+    if (state.lang === "zh") {
+      parts.push(`进出口商品监控 <strong>${comm.count} 种</strong>（领涨：${escapeHtml(getCommodityName(tg))} <span class="em-red">${tg.change_pct >= 0 ? "+" : ""}${tg.change_pct}%</span>）`);
+    } else {
+      parts.push(`Commodities: <strong>${comm.count}</strong> tracked (Top: ${escapeHtml(getCommodityName(tg))} ${tg.change_pct >= 0 ? "+" : ""}${tg.change_pct}%)`);
+    }
+    pills.push({ k: t("navCommodities"), v: `${comm.count}`, c: "var(--brand)" });
   }
 
   if (fx && fx.rates) {
     const kzt = fx.rates.find((r) => r.code === "KZT");
     if (kzt) {
-      parts.push(`结算参考：<strong>100元人民币 ≈ ${Math.round(kzt.rate_per_cny * 100).toLocaleString("zh-CN")} 坚戈</strong>`);
+      parts.push(`<strong>100 CNY ≈ ${Math.round(kzt.rate_per_cny * 100).toLocaleString("zh-CN")} KZT</strong>`);
     }
   }
 
-  const totalNews = ov.news_counts?.all || 0;
-  if (totalNews > 0) {
-    pills.push({ k: "已归档情报", v: `${totalNews} 条`, c: "var(--brand)" });
-  }
-
-  $("plainSummaryText").innerHTML = parts.length ? parts.join("；") + "。" : "正在为您采集最新口岸数据...";
+  $("plainSummaryText").innerHTML = parts.length ? parts.join("；") + "。" : t("statusRefreshing");
   $("summaryQuickPills").innerHTML = pills
     .map(
       (pl) => `
@@ -258,24 +348,20 @@ function renderRuntime(rt) {
 
   if (rt.is_refreshing) {
     dot.classList.add("refreshing");
-    txt.textContent = "正在更新数据...";
+    txt.textContent = t("statusRefreshing");
     $("btnRefresh").disabled = true;
   } else if (rt.paused) {
     dot.classList.add("paused");
-    txt.textContent = "自动轮询已暂停";
+    txt.textContent = t("statusPaused");
     $("btnRefresh").disabled = false;
   } else {
-    txt.textContent = "实时监测运行中";
+    txt.textContent = t("statusLive");
     $("btnRefresh").disabled = false;
   }
 
-  $("btnTogglePause").innerHTML = rt.paused ? "<span>恢复轮询</span>" : "<span>暂停轮询</span>";
-  $("metaLastRefresh").textContent = rt.last_refresh_at ? rt.last_refresh_at.slice(5, 16) : "同步中";
-  $("metaNextRefresh").textContent = rt.paused
-    ? "已暂停"
-    : rt.next_refresh_at
-      ? rt.next_refresh_at.slice(11, 16)
-      : "--";
+  $("btnTogglePause").innerHTML = `<span>${escapeHtml(rt.paused ? t("btnResume") : t("btnPause"))}</span>`;
+  $("metaLastRefresh").textContent = rt.last_refresh_at ? rt.last_refresh_at.slice(5, 16) : "--";
+  $("metaNextRefresh").textContent = rt.paused ? "--" : rt.next_refresh_at ? rt.next_refresh_at.slice(11, 16) : "--";
 
   const unread = rt.unread_alerts || 0;
   $("tabAlertCount").textContent = unread;
@@ -295,19 +381,19 @@ function renderKPIs(ov) {
   const circ = 201;
   ring.style.strokeDashoffset = String(circ - (circ * score) / 100);
   let ringColor = "#0f8a5f";
-  let tagText = "通行顺畅";
+  let tagText = state.lang === "zh" ? "通行顺畅" : "Smooth";
   let tagCls = "status-pill tag-low";
-  let hint = "整体平稳，可正常发运";
+  let hint = state.lang === "zh" ? "整体平稳，可正常发运" : "Normal operations";
   if (score < 45) {
     ringColor = "#d92d20";
-    tagText = "偏堵 · 建议分流";
+    tagText = state.lang === "zh" ? "偏堵 · 建议分流" : "Congested";
     tagCls = "status-pill tag-critical";
-    hint = "排号紧张，急货关注阿拉山口";
+    hint = state.lang === "zh" ? "排号紧张，急货关注阿拉山口" : "Consider Alashankou/Baktu";
   } else if (score < 70) {
     ringColor = "#d97706";
-    tagText = "局部承压";
+    tagText = state.lang === "zh" ? "局部承压" : "Moderate";
     tagCls = "status-pill tag-medium";
-    hint = "提前约号并留意沿线天气";
+    hint = state.lang === "zh" ? "提前约号并留意沿线天气" : "Book slots early";
   }
   ring.style.stroke = ringColor;
   $("kpiHealthTag").textContent = tagText;
@@ -319,32 +405,32 @@ function renderKPIs(ov) {
     $("kpiQueueCong").textContent = `${p.congestion_index}`;
     $("kpiQueueTag").textContent = p.status_label;
     $("kpiQueueTag").className = `status-pill tag-${p.status_level}`;
-    $("kpiToday1").textContent = `${p.today_1mrp} 个空位`;
-    $("kpiToday100").textContent = `${p.today_100mrp} 个空位`;
+    $("kpiToday1").textContent = `${p.today_1mrp} ${t("dirSlotFree")}`;
+    $("kpiToday100").textContent = `${p.today_100mrp} ${t("dirSlotFree")}`;
     $("kpiFirstSlot").textContent =
       p.first_1mrp_date !== "60天内无空位"
-        ? `普通号 ${p.first_1mrp_date}`
+        ? `1MRP ${p.first_1mrp_date}`
         : p.first_100mrp_date !== "60天内无空位"
-          ? `加急号 ${p.first_100mrp_date}`
-          : "60天内暂无空位";
+          ? `100MRP ${p.first_100mrp_date}`
+          : "--";
   }
 
   const w = ov.weather;
   if (w && w.nodes && w.nodes.length > 0) {
     const kh = w.nodes[0];
     $("kpiTemp").textContent = `${kh.temp_c}°C`;
-    $("kpiWeatherDesc").textContent = `${kh.weather_desc} · 体感 ${kh.feels_like_c}°C`;
+    $("kpiWeatherDesc").textContent = `${kh.weather_desc} · ${kh.feels_like_c}°C`;
     $("kpiGust").textContent = kh.gust_kmh ?? "--";
     $("kpiVis").textContent = kh.visibility_km ?? "--";
     const wc = (w.warnings || []).length;
-    $("kpiWarnCountText").textContent = wc > 0 ? `${wc} 项气象提醒` : "全部适宜通行";
+    $("kpiWarnCountText").textContent = wc > 0 ? `${wc}` : state.lang === "zh" ? "全部适宜通行" : "Clear";
     $("kpiWeatherTag").textContent = w.overall_risk_label;
     $("kpiWeatherTag").className = `status-pill tag-${w.overall_risk}`;
   }
 
   const fx = ov.fx;
   if (fx && fx.rates) {
-    if (fx.has_boc) {
+    if (fx.has_boc && state.lang === "zh") {
       $("kpiFxBadge").textContent = "中国银行牌价";
       $("kpiFxExplain").textContent = "直连中行官方外汇牌价";
     }
@@ -356,10 +442,231 @@ function renderKPIs(ov) {
   }
 }
 
+// ---------- Commodities Section (Overview Preview + Full Tab + Custom Quotes) ----------
+function renderCommodities(comm, customPrices) {
+  const preview = $("overviewCommGrid");
+  const summaryStrip = $("commSummaryStrip");
+  const tableWrap = $("commTableWrap");
+
+  if (!comm || !comm.items || comm.items.length === 0) {
+    preview.innerHTML = `<div class="empty-box">${escapeHtml(comm?.error || "正在采集进出口商品实时价格...")}</div>`;
+    summaryStrip.innerHTML = "";
+    tableWrap.innerHTML = `<div class="empty-box">${escapeHtml(comm?.error || "暂无商品行情数据")}</div>`;
+    renderCustomPrices(customPrices);
+    return;
+  }
+
+  $("commSourceDesc").textContent = `${comm.source_name} · ${t("lastUpdate")}${comm.fetched_at}`;
+
+  // 1. Overview 6 Key Benchmark Commodities Preview
+  const featuredCodes = ["nf_CU0", "hf_OIL", "nf_LC0", "nf_RB0", "hf_W", "nf_AP0"];
+  const featured = featuredCodes
+    .map((code) => comm.items.find((x) => x.code === code))
+    .filter(Boolean);
+  const previewItems = featured.length >= 4 ? featured : comm.items.slice(0, 6);
+
+  preview.innerHTML = previewItems
+    .map((c) => {
+      const chgCls = c.change_pct > 0 ? "chg-up" : c.change_pct < 0 ? "chg-down" : "chg-flat";
+      const sign = c.change_pct > 0 ? "+" : "";
+      const dirLbl = c.direction === "import" ? t("commDirImport") : t("commDirExport");
+      const dirCls = c.direction === "import" ? "pill-blue" : "tag-low";
+      return `
+        <div class="comm-mini-card" onclick="switchTab('commodities')">
+          <div class="cm-top">
+            <span class="cm-name">${escapeHtml(getCommodityName(c))}</span>
+            <span class="status-pill ${dirCls}" style="padding:1px 6px;font-size:10px">${escapeHtml(dirLbl)}</span>
+          </div>
+          <div class="cm-price">${Number(c.price).toLocaleString("zh-CN")}</div>
+          <div class="cm-unit">${escapeHtml(getCommodityUnit(c))} · ${escapeHtml(c.exchange)}</div>
+          <div class="cm-foot">
+            <span class="chg-pill ${chgCls}">${sign}${c.change_pct.toFixed(2)}%</span>
+            <span style="color:var(--text-dim)">${c.price_usd ? `$${Number(c.price_usd).toLocaleString("en-US")}` : ""}</span>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  // 2. Commodities Tab Summary Strip
+  const tg = comm.top_gainer;
+  const tl = comm.top_loser;
+  summaryStrip.innerHTML = `
+    <div class="cs-card">
+      <div class="cs-k">${escapeHtml(t("commAll"))}</div>
+      <div class="cs-v">${comm.count} <span style="font-size:12px;color:var(--text-muted)">+ ${customPrices.length}</span></div>
+      <div class="cs-sub">实时大宗/农副 + 企业自维护报价</div>
+    </div>
+    <div class="cs-card">
+      <div class="cs-k">今日涨跌分布</div>
+      <div class="cs-v"><span style="color:var(--red)">▲ ${comm.up_count}</span> <span style="color:var(--green);margin-left:10px">▼ ${comm.down_count}</span></div>
+      <div class="cs-sub">平盘 ${comm.flat_count} 种（红涨绿跌）</div>
+    </div>
+    <div class="cs-card">
+      <div class="cs-k">今日领涨商品</div>
+      <div class="cs-v" style="color:var(--red);font-size:17px">${tg ? `${escapeHtml(getCommodityName(tg))} +${tg.change_pct}%` : "--"}</div>
+      <div class="cs-sub">${tg ? `${tg.price} ${getCommodityUnit(tg)}` : ""}</div>
+    </div>
+    <div class="cs-card">
+      <div class="cs-k">今日领跌商品</div>
+      <div class="cs-v" style="color:var(--green);font-size:17px">${tl ? `${escapeHtml(getCommodityName(tl))} ${tl.change_pct}%` : "--"}</div>
+      <div class="cs-sub">${tl ? `${tl.price} ${getCommodityUnit(tl)}` : ""}</div>
+    </div>`;
+
+  // 3. Filter & Render Full Table
+  const filtered = comm.items.filter((c) => {
+    if (state.commFilter.startsWith("dir:")) {
+      if (c.direction !== state.commFilter.slice(4)) return false;
+    } else if (state.commFilter.startsWith("cat:")) {
+      if (c.category !== state.commFilter.slice(4)) return false;
+    }
+    if (state.commQuery) {
+      const q = state.commQuery.toLowerCase();
+      const hay = `${c.name_zh} ${c.name_en} ${c.name_ru} ${c.name_kk} ${c.symbol} ${c.exchange} ${c.note_zh}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    tableWrap.innerHTML = '<div class="empty-box">暂无符合筛选条件的商品价格</div>';
+  } else {
+    tableWrap.innerHTML = `
+      <table class="comm-table">
+        <thead>
+          <tr>
+            <th>${escapeHtml(t("commThDir"))}</th>
+            <th>${escapeHtml(t("commThName"))}</th>
+            <th>${escapeHtml(t("commThPrice"))}</th>
+            <th>${escapeHtml(t("commThChg"))}</th>
+            <th>${escapeHtml(t("commThConv"))}</th>
+            <th>${escapeHtml(t("commThEx"))}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filtered
+            .map((c) => {
+              const dirLbl = c.direction === "import" ? t("commDirImport") : t("commDirExport");
+              const dirCls = c.direction === "import" ? "pill-blue" : "tag-low";
+              const catMap = COMM_CAT_LABELS[c.category] || { zh: c.category };
+              const catLbl = catMap[state.lang] || catMap.zh;
+              const chgCls = c.change_pct > 0 ? "chg-up" : c.change_pct < 0 ? "chg-down" : "chg-flat";
+              const sign = c.change_pct > 0 ? "+" : "";
+              const cnyStr = c.price_cny != null ? `¥${Number(c.price_cny).toLocaleString("zh-CN")}` : "--";
+              const usdStr = c.price_usd != null ? `$${Number(c.price_usd).toLocaleString("en-US")}` : "--";
+              const kztStr = c.price_kzt != null ? `${Number(c.price_kzt).toLocaleString("zh-CN")} ₸` : "--";
+              const rangeStr = c.high_price && c.low_price ? `低 ${c.low_price} / 高 ${c.high_price}` : "";
+              return `
+                <tr>
+                  <td style="white-space:nowrap">
+                    <span class="status-pill ${dirCls}">${escapeHtml(dirLbl)}</span>
+                    <span class="status-pill pill-neutral" style="margin-left:4px">${escapeHtml(catLbl)}</span>
+                  </td>
+                  <td>
+                    <div style="font-weight:700;color:var(--text)">${escapeHtml(getCommodityName(c))} <span style="color:var(--text-dim);font-weight:500">(${escapeHtml(c.symbol)})</span></div>
+                    <div class="comm-note">${escapeHtml(c.note_zh || "")}</div>
+                  </td>
+                  <td style="white-space:nowrap">
+                    <div style="font-size:14.5px;font-weight:800;color:var(--text)">${Number(c.price).toLocaleString("zh-CN")} <span style="font-size:11px;font-weight:600;color:var(--text-muted)">${escapeHtml(getCommodityUnit(c))}</span></div>
+                    <div class="comm-note">${escapeHtml(rangeStr || c.extra_ton_hint || "")}</div>
+                  </td>
+                  <td style="white-space:nowrap">
+                    <span class="chg-pill ${chgCls}">${sign}${c.change_pct.toFixed(2)}%</span>
+                  </td>
+                  <td style="white-space:nowrap;font-size:12px">
+                    <div><strong>${cnyStr}</strong> · ${usdStr}</div>
+                    <div class="comm-note">${kztStr}${c.currency === "USX" ? " (按每吨折算)" : ""}</div>
+                  </td>
+                  <td style="white-space:nowrap">
+                    <div style="font-weight:600;color:var(--text-2)">${escapeHtml(c.exchange)}</div>
+                    <div class="comm-note">${escapeHtml(c.quote_date || "")}</div>
+                  </td>
+                </tr>`;
+            })
+            .join("")}
+        </tbody>
+      </table>`;
+  }
+
+  renderCustomPrices(customPrices);
+}
+
+function renderCustomPrices(items) {
+  const box = $("customPriceList");
+  if (!items || !items.length) {
+    box.innerHTML = '<div class="empty-box">暂无企业自维护口岸报价，可在左侧录入新能源汽车、百货、机电或鲜果日报价</div>';
+    return;
+  }
+  box.innerHTML = items
+    .map(
+      (cp) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <span class="status-pill ${cp.direction === "import" ? "pill-blue" : "tag-low"}">${cp.direction === "import" ? t("commDirImport") : t("commDirExport")}</span>
+            <strong style="margin-left:6px;color:var(--text)">${escapeHtml(cp.name)}</strong>
+            <span class="status-pill pill-neutral" style="margin-left:6px">${escapeHtml(cp.terms)}</span>
+          </div>
+          <button class="link-btn" style="color:var(--red)" onclick="deleteCustomPrice(${cp.id})">删除</button>
+        </div>
+        <div style="font-size:15px;font-weight:800;color:var(--brand);margin:4px 0">${Number(cp.price).toLocaleString("zh-CN")} ${escapeHtml(cp.unit)} (${escapeHtml(cp.currency)})</div>
+        <div style="font-size:11.5px;color:var(--text-muted)">${escapeHtml(cp.note || "无备注")} · 更新于 ${escapeHtml(cp.updated_at.slice(5, 16))}</div>
+      </div>`
+    )
+    .join("");
+}
+
+document.querySelectorAll("#commFilterPills .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#commFilterPills .seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.commFilter = btn.dataset.filter;
+    if (state.overview) renderCommodities(state.overview.commodities, state.overview.custom_prices || []);
+  });
+});
+
+$("commSearchInput").addEventListener("input", (e) => {
+  state.commQuery = e.target.value.trim();
+  if (state.overview) renderCommodities(state.overview.commodities, state.overview.custom_prices || []);
+});
+
+$("customPriceForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("cpName").value.trim();
+  const price = parseFloat($("cpPrice").value);
+  if (!name || isNaN(price)) return;
+  await fetchJSON("/api/custom-prices", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name,
+      direction: $("cpDirection").value,
+      category: "general",
+      price,
+      currency: $("cpCurrency").value,
+      unit: $("cpUnit").value.trim() || "元/吨",
+      terms: $("cpTerms").value.trim() || "DAP 霍尔果斯",
+      note: $("cpNote").value.trim(),
+    }),
+  });
+  $("cpName").value = "";
+  $("cpPrice").value = "";
+  $("cpNote").value = "";
+  showToast("报价已添加", `${name} 已保存到本地报价表`);
+  loadOverview();
+});
+
+window.deleteCustomPrice = async (id) => {
+  await fetchJSON(`/api/custom-prices/${id}`, { method: "DELETE" });
+  loadOverview();
+};
+
+$("btnExportCommCsv").addEventListener("click", () => window.open("/api/export/commodities-csv", "_blank"));
+
+// ---------- Queue Matrix ----------
 function renderQueueMatrix(queue) {
   const box = $("queueMatrixContainer");
   if (!queue || !queue.ports || queue.ports.length === 0) {
-    box.innerHTML = `<div class="empty-box">${escapeHtml(queue?.error || "正在获取 CarGoRuqsat 排队数据...")}</div>`;
+    box.innerHTML = `<div class="empty-box">${escapeHtml(queue?.error || "Loading CarGoRuqsat...")}</div>`;
     return;
   }
 
@@ -380,10 +687,11 @@ function renderQueueMatrix(queue) {
         .map((d, dIdx) => `<div class="hm-cell lv${d.level}" data-p="${pIdx}" data-d="${dIdx}"></div>`)
         .join("");
 
-      const firstDay = p.days && p.days[0] ? p.days[0].date_cn : "今天";
-      const midDay = p.days && p.days[29] ? p.days[29].date_cn : "第30天";
-      const lastDay = p.days && p.days[p.days.length - 1] ? p.days[p.days.length - 1].date_cn : "第60天";
+      const firstDay = p.days && p.days[0] ? p.days[0].date_cn : "D1";
+      const midDay = p.days && p.days[29] ? p.days[29].date_cn : "D30";
+      const lastDay = p.days && p.days[p.days.length - 1] ? p.days[p.days.length - 1].date_cn : "D60";
 
+      const pName = state.lang === "ru" || state.lang === "kk" ? p.ru_name : p.cn_name;
       const roleBadge = p.is_primary
         ? '<span class="status-pill pill-blue">主力监测口岸</span>'
         : isRec
@@ -394,21 +702,21 @@ function renderQueueMatrix(queue) {
         <div class="port-item ${p.is_primary ? "primary" : ""} ${isRec ? "recommended" : ""}">
           <div class="port-head">
             <div class="port-left">
-              <span class="port-name">${escapeHtml(p.cn_name)}</span>
+              <span class="port-name">${escapeHtml(pName)}</span>
               ${roleBadge}
-              <span class="status-pill tag-${p.status_level}">${escapeHtml(p.status_label)} · 拥堵度 ${p.congestion_index}</span>
+              <span class="status-pill tag-${p.status_level}">${escapeHtml(p.status_label)} · ${p.congestion_index}</span>
             </div>
             <div class="port-chips">
-              <span class="p-chip">今日普通号 <strong>${p.today_1mrp}</strong></span>
-              <span class="p-chip">今日加急号 <strong>${p.today_100mrp}</strong></span>
-              <span class="p-chip">7天余号 <strong>${p.next7_1mrp_total + p.next7_100mrp_total}</strong></span>
-              <span class="p-chip">最早可约 <strong style="color:var(--brand)">${escapeHtml(p.first_100mrp_date)}</strong></span>
+              <span class="p-chip">1MRP <strong>${p.today_1mrp}</strong></span>
+              <span class="p-chip">100MRP <strong>${p.today_100mrp}</strong></span>
+              <span class="p-chip">7D <strong>${p.next7_1mrp_total + p.next7_100mrp_total}</strong></span>
+              <span class="p-chip"><strong style="color:var(--brand)">${escapeHtml(p.first_100mrp_date)}</strong></span>
             </div>
           </div>
           <div class="hm-axis">
-            <span>今天：${escapeHtml(firstDay)}</span>
-            <span>第30天：${escapeHtml(midDay)}</span>
-            <span>第60天：${escapeHtml(lastDay)}</span>
+            <span>${escapeHtml(firstDay)}</span>
+            <span>${escapeHtml(midDay)}</span>
+            <span>${escapeHtml(lastDay)}</span>
           </div>
           <div class="hm-grid">${cells}</div>
         </div>`;
@@ -420,12 +728,12 @@ function renderQueueMatrix(queue) {
     cell.addEventListener("mouseenter", (e) => {
       const p = queue.ports[Number(cell.dataset.p)];
       const d = p.days[Number(cell.dataset.d)];
-      const lvlMap = { 1: "已约满（拥堵）", 2: "名额紧张", 3: "排队适中", 4: "空位宽松" };
+      const lvlMap = { 1: t("lgFull"), 2: t("lgTight"), 3: t("lgMid"), 4: t("lgFree") };
       tooltip.innerHTML = `
         <div style="font-weight:800;margin-bottom:5px;color:var(--brand)">${escapeHtml(p.cn_name)}</div>
-        <div style="margin-bottom:3px">日期：<strong>${escapeHtml(d.date_cn)}</strong>（${lvlMap[d.level] || ""}）</div>
-        <div style="margin-bottom:2px">普通排号 (1 MRP)：<strong>${d.mrp_1} 个空位</strong></div>
-        <div>加急排号 (100 MRP)：<strong>${d.mrp_100} 个空位</strong></div>`;
+        <div style="margin-bottom:3px">${escapeHtml(d.date_cn)} · <strong>${lvlMap[d.level] || ""}</strong></div>
+        <div style="margin-bottom:2px">1 MRP: <strong>${d.mrp_1}</strong></div>
+        <div>100 MRP: <strong>${d.mrp_100}</strong></div>`;
       tooltip.classList.remove("hidden");
       positionTooltip(e);
     });
@@ -436,23 +744,22 @@ function renderQueueMatrix(queue) {
 
 function positionTooltip(e) {
   const tip = $("slotTooltip");
-  const x = Math.min(window.innerWidth - 230, e.clientX + 14);
-  const y = Math.min(window.innerHeight - 130, e.clientY + 14);
-  tip.style.left = `${x}px`;
-  tip.style.top = `${y}px`;
+  tip.style.left = `${Math.min(window.innerWidth - 230, e.clientX + 14)}px`;
+  tip.style.top = `${Math.min(window.innerHeight - 130, e.clientY + 14)}px`;
 }
 
+// ---------- Weather ----------
 function renderWeather(weather) {
   const grid = $("weatherNodesGrid");
   if (!weather || !weather.nodes || weather.nodes.length === 0) {
-    grid.innerHTML = `<div class="empty-box">${escapeHtml(weather?.error || "正在获取气象数据...")}</div>`;
+    grid.innerHTML = `<div class="empty-box">${escapeHtml(weather?.error || "Loading weather...")}</div>`;
     return;
   }
 
   grid.innerHTML = weather.nodes
     .map((n, idx) => {
       const warnsHtml = (n.warnings || []).length
-        ? `<div class="w-warns">${n.warnings.map((w) => `<div>注意：${escapeHtml(w)}</div>`).join("")}</div>`
+        ? `<div class="w-warns">${n.warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join("")}</div>`
         : "";
       const fcHtml = (n.forecast || [])
         .map(
@@ -468,19 +775,19 @@ function renderWeather(weather) {
         <div class="w-node risk-${n.risk_level}">
           <div class="w-top">
             <div>
-              <div class="w-name">第 ${idx + 1} 站 · ${escapeHtml(n.name)}</div>
+              <div class="w-name">#${idx + 1} · ${escapeHtml(n.name)}</div>
               <div class="w-role">${escapeHtml(n.role)}</div>
             </div>
             <span class="status-pill tag-${n.risk_level}">${escapeHtml(n.risk_label)}</span>
           </div>
           <div class="w-main">
             <span class="w-temp">${n.temp_c}°C</span>
-            <span class="w-desc">${escapeHtml(n.weather_desc)} · 体感 ${n.feels_like_c}°C</span>
+            <span class="w-desc">${escapeHtml(n.weather_desc)} · ${n.feels_like_c}°C</span>
           </div>
           <div class="w-chips">
-            <span class="w-chip">风速 ${n.wind_kmh} / 阵风 ${n.gust_kmh} km/h</span>
-            <span class="w-chip">能见度 ${n.visibility_km ?? "--"} km</span>
-            <span class="w-chip">湿度 ${n.humidity_pct ?? "--"}%</span>
+            <span class="w-chip">${t("kpiGust")} ${n.wind_kmh}/${n.gust_kmh} km/h</span>
+            <span class="w-chip">${t("kpiVis")} ${n.visibility_km ?? "--"} km</span>
+            <span class="w-chip">RH ${n.humidity_pct ?? "--"}%</span>
           </div>
           ${warnsHtml}
           <div class="w-fc">${fcHtml}</div>
@@ -489,13 +796,14 @@ function renderWeather(weather) {
     .join("");
 }
 
+// ---------- FX ----------
 function renderFX(fx) {
   const wrap = $("fxTableWrap");
   if (!fx || !fx.rates || fx.rates.length === 0) {
-    wrap.innerHTML = `<div class="empty-box">${escapeHtml(fx?.error || "正在获取实时汇率...")}</div>`;
+    wrap.innerHTML = `<div class="empty-box">${escapeHtml(fx?.error || "Loading FX...")}</div>`;
     return;
   }
-  $("fxUpdatedText").textContent = `${fx.source_name || "实时汇率"} · 更新：${fx.source_updated_at || fx.fetched_at}`;
+  $("fxUpdatedText").textContent = `${fx.source_name || "FX"} · ${fx.source_updated_at || fx.fetched_at}`;
   state.fxRatesMap = { CNY: 1 };
   fx.rates.forEach((r) => {
     state.fxRatesMap[r.code] = r.rate_per_cny;
@@ -507,31 +815,31 @@ function renderFX(fx) {
     <table class="fx-table">
       <thead>
         <tr>
-          <th>币种与业务用途</th>
-          <th>1元人民币可换</th>
-          <th>外币折合人民币</th>
-          ${hasBoc ? "<th>中行买入 / 卖出价</th>" : "<th>较上次波动</th>"}
+          <th>币种 / Currency</th>
+          <th>1 CNY =</th>
+          <th>折合人民币 / CNY</th>
+          ${hasBoc ? "<th>中行买入 / 卖出价</th>" : "<th>波动 / Δ%</th>"}
         </tr>
       </thead>
       <tbody>
         ${fx.rates
           .map((r) => {
-            const hint = FX_HINTS[r.code] || "跨境结算";
+            const hint = FX_HINTS[r.code] || "";
             const cls = r.change_pct > 0 ? "fx-up" : r.change_pct < 0 ? "fx-down" : "";
             const sign = r.change_pct > 0 ? "+" : "";
             const bocCell =
               r.boc_buy && r.boc_sell
                 ? `<td><span style="color:var(--green);font-weight:700">${r.boc_buy}</span> / <span style="color:var(--red);font-weight:700">${r.boc_sell}</span></td>`
-                : `<td style="color:var(--text-dim)">${escapeHtml(r.provider || "国际中间价")}</td>`;
+                : `<td style="color:var(--text-dim)">${escapeHtml(r.provider || "Mid")}</td>`;
             return `
               <tr>
                 <td>
                   <strong>${escapeHtml(r.code)}</strong>
                   <span style="color:var(--text-muted)">${escapeHtml(r.name)}</span>
-                  <span class="fx-hint">${hint}</span>
+                  ${state.lang === "zh" && hint ? `<span class="fx-hint">${hint}</span>` : ""}
                 </td>
                 <td><strong>${r.rate_per_cny.toFixed(4)}</strong> ${escapeHtml(r.code)}</td>
-                <td>${r.unit} ${escapeHtml(r.code)} = <strong>${r.cny_per_unit.toFixed(4)}</strong> 元</td>
+                <td>${r.unit} ${escapeHtml(r.code)} = <strong>${r.cny_per_unit.toFixed(4)}</strong> CNY</td>
                 ${hasBoc ? bocCell : `<td class="${cls}">${sign}${r.change_pct.toFixed(3)}%</td>`}
               </tr>`;
           })
@@ -555,9 +863,10 @@ function recalcFx() {
 }
 ["fxAmount", "fxFrom", "fxTo"].forEach((id) => $(id).addEventListener("input", recalcFx));
 
+// ---------- Alerts, Milestones, News, Notes, Settings ----------
 function renderAlertItems(alerts, limit) {
   const list = limit ? alerts.slice(0, limit) : alerts;
-  if (!list.length) return '<div class="empty-box">当前暂无异常预警，所有通道监控正常</div>';
+  if (!list.length) return '<div class="empty-box">暂无异常预警</div>';
   return list
     .map((a) => {
       const catTag = ALERT_CAT_LABELS[a.category] || "系统提醒";
@@ -572,7 +881,7 @@ function renderAlertItems(alerts, limit) {
           </div>
           <div class="alert-body">
             ${escapeHtml(a.message)}
-            ${a.link ? ` <a href="${escapeHtml(a.link)}" target="_blank" rel="noopener" style="color:var(--brand);margin-left:6px;font-weight:700">查看详情 ↗</a>` : ""}
+            ${a.link ? ` <a href="${escapeHtml(a.link)}" target="_blank" rel="noopener" style="color:var(--brand);margin-left:6px;font-weight:700">↗</a>` : ""}
           </div>
         </div>`;
     })
@@ -587,18 +896,12 @@ function renderAlerts(alerts) {
 function renderMilestones(items) {
   const box = $("milestonesBox");
   if (!items.length) {
-    box.innerHTML = '<div class="empty-box">等待采集后自动提取最新班列/过货数据</div>';
+    box.innerHTML = '<div class="empty-box">等待采集后自动提取班列/过货数据</div>';
     return;
   }
   box.innerHTML = items
     .map((m) => {
-      const kind = m.metric.includes("列")
-        ? "班列突破"
-        : m.metric.includes("吨")
-          ? "货运总量"
-          : m.metric.includes("辆")
-            ? "车辆数据"
-            : "外贸指标";
+      const kind = m.metric.includes("列") ? "班列" : m.metric.includes("吨") ? "货量" : m.metric.includes("辆") ? "车辆" : "外贸";
       return `
         <a class="ms-item" href="${escapeHtml(m.url)}" target="_blank" rel="noopener">
           <div class="ms-top">
@@ -613,14 +916,12 @@ function renderMilestones(items) {
 }
 
 function renderNewsCards(items) {
-  if (!items.length) return '<div class="empty-box">暂无匹配的物流资讯或政策公告</div>';
+  if (!items.length) return '<div class="empty-box">暂无匹配的物流资讯</div>';
   return items
     .map((it) => {
       const catLabel = CAT_LABELS[it.category] || it.category;
-      const tagsHtml = (it.tags || []).map((t) => `<span class="tag-mini">${escapeHtml(t)}</span>`).join("");
-      const kwHtml = (it.matched_keywords || [])
-        .map((k) => `<span class="tag-kw">预警词：${escapeHtml(k)}</span>`)
-        .join("");
+      const tagsHtml = (it.tags || []).map((tTag) => `<span class="tag-mini">${escapeHtml(tTag)}</span>`).join("");
+      const kwHtml = (it.matched_keywords || []).map((k) => `<span class="tag-kw">${escapeHtml(k)}</span>`).join("");
       const sumHtml = it.summary ? `<div class="news-summary">${escapeHtml(it.summary)}</div>` : "";
       return `
         <a class="news-card ${it.is_important ? "important" : ""}" href="${escapeHtml(it.url)}" target="_blank" rel="noopener">
@@ -673,7 +974,7 @@ $("newsSearchInput").addEventListener("input", (e) => {
 function renderNotes(notes) {
   const box = $("notesList");
   if (!notes.length) {
-    box.innerHTML = '<div class="empty-box">暂无现场台账记录，可在左侧录入车队排号或口岸一线反馈</div>';
+    box.innerHTML = '<div class="empty-box">暂无现场台账记录</div>';
     return;
   }
   box.innerHTML = notes
@@ -708,7 +1009,7 @@ $("noteForm").addEventListener("submit", async (e) => {
     }),
   });
   $("noteContent").value = "";
-  showToast("已保存台账", "现场情报已写入本地数据库，导出简报时自动附带");
+  showToast("已保存台账", "现场情报已写入本地数据库");
   loadOverview();
 });
 
@@ -720,6 +1021,7 @@ window.deleteNote = async (id) => {
 function renderSettings(s) {
   $("setPollInterval").value = s.poll_interval_minutes ?? 10;
   $("setFxThreshold").value = s.fx_alert_threshold_pct ?? 1.0;
+  $("setCommThreshold").value = s.commodity_alert_threshold_pct ?? 3.0;
   $("setDesktopNotify").checked = s.desktop_notifications !== false;
   $("setSound").checked = s.sound_enabled !== false;
   $("setMinToTray").checked = s.minimize_to_tray !== false;
@@ -737,6 +1039,11 @@ function renderFeedHealth(ov) {
       name: "哈萨克斯坦 CarGoRuqsat 电子排队系统",
       status: ov.queue?.status === "ok" ? "ok" : "error",
       detail: ov.queue?.status === "ok" ? `${ov.queue.ports?.length || 0} 个中哈口岸 × 60天排号` : ov.queue?.error || "等待采集",
+    },
+    {
+      name: "进出口大宗与农副商品实时价格源",
+      status: ov.commodities?.status === "ok" ? "ok" : "error",
+      detail: ov.commodities?.status === "ok" ? `${ov.commodities.count || 0} 种重点商品实时行情` : ov.commodities?.error || "等待采集",
     },
     {
       name: "Open-Meteo 中哈走廊气象预报",
@@ -781,6 +1088,7 @@ $("settingsForm").addEventListener("submit", async (e) => {
     body: JSON.stringify({
       poll_interval_minutes: Math.max(2, Math.min(120, Number($("setPollInterval").value) || 10)),
       fx_alert_threshold_pct: Math.max(0.1, Number($("setFxThreshold").value) || 1.0),
+      commodity_alert_threshold_pct: Math.max(0.5, Number($("setCommThreshold").value) || 3.0),
       desktop_notifications: $("setDesktopNotify").checked,
       sound_enabled: $("setSound").checked,
       minimize_to_tray: $("setMinToTray").checked,
@@ -798,18 +1106,18 @@ $("settingsForm").addEventListener("submit", async (e) => {
 // ---------- Actions ----------
 $("btnRefresh").addEventListener("click", async () => {
   await fetchJSON("/api/refresh", { method: "POST" });
-  showToast("开始刷新", "正在并发同步排号、气象、汇率与口岸资讯...");
+  showToast("开始刷新", "正在并发同步排号、商品价格、气象、汇率与资讯...");
 });
 
 $("btnTogglePause").addEventListener("click", async () => {
   const res = await fetchJSON("/api/polling/toggle", { method: "POST" });
   renderRuntime(res.status);
-  showToast(res.paused ? "已暂停自动轮询" : "已恢复自动轮询", res.paused ? "可随时点击右上角「立即刷新」" : "后台定时监测已恢复");
+  showToast(res.paused ? t("statusPaused") : t("statusLive"), "");
 });
 
 $("btnExportMd").addEventListener("click", () => {
   window.open("/api/export/markdown", "_blank");
-  showToast("已生成简报", "Markdown 汇总简报已下载，并同步保存在 exports/ 目录");
+  showToast("已生成简报", "Markdown 汇总简报已开始下载");
 });
 $("btnExportCsv").addEventListener("click", () => window.open("/api/export/csv", "_blank"));
 $("btnAlertBell").addEventListener("click", () => switchTab("alerts"));
@@ -840,16 +1148,16 @@ function connectSSE() {
         renderRuntime(msg.data);
       } else if (msg.type === "refresh_start") {
         $("liveStatusDot").classList.add("refreshing");
-        $("liveStatusText").textContent = "正在更新数据...";
+        $("liveStatusText").textContent = t("statusRefreshing");
       } else if (msg.type === "data_updated") {
         loadOverview();
         if (msg.data?.reason === "manual") {
-          showToast("数据已更新", `新增资讯 ${msg.data.new_news_count || 0} 条，新增预警 ${msg.data.new_alerts_count || 0} 条`);
+          showToast("数据已更新", `商品 ${msg.data.commodities_count || 0} 种，新增资讯 ${msg.data.new_news_count || 0} 条`);
         }
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated") {
         loadOverview();
       }
     } catch (err) {

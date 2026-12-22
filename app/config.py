@@ -346,6 +346,7 @@ DEFAULT_SETTINGS = {
     "alert_on_weather_risk": True,
     "alert_on_keyword_hit": True,
     "fx_alert_threshold_pct": 1.0,
+    "commodity_alert_threshold_pct": 3.0,
     "alert_keywords": DEFAULT_ALERT_KEYWORDS,
     "custom_rss_urls": [],
     "sound_enabled": True,

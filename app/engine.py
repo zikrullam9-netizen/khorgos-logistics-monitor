@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from .collectors.cargoruqsat import fetch_cargoruqsat_queue
+from .collectors.commodities import fetch_commodity_prices
 from .collectors.fx import fetch_fx_rates
 from .collectors.news import extract_milestones, fetch_all_news
 from .collectors.weather import fetch_corridor_weather
@@ -147,7 +148,7 @@ class MonitorEngine:
             prev_fx = self.db.get_latest_fx()
             had_news_before = self.db.get_news_counts().get("all", 0) > 0
 
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=5) as pool:
                 fut_queue = pool.submit(fetch_cargoruqsat_queue)
                 fut_weather = pool.submit(fetch_corridor_weather)
                 fut_fx = pool.submit(fetch_fx_rates, prev_fx)
@@ -161,6 +162,9 @@ class MonitorEngine:
                 fx_data = fut_fx.result()
                 news_data = fut_news.result()
 
+            # Fetch live import/export commodity prices enriched with latest FX rates
+            comm_data = fetch_commodity_prices(fx_data if fx_data.get("status") == "ok" else prev_fx)
+
             # Persist snapshots
             if queue_data.get("status") == "ok":
                 self.db.save_queue_snapshot(queue_data)
@@ -168,6 +172,8 @@ class MonitorEngine:
                 self.db.save_weather_snapshot(weather_data)
             if fx_data.get("status") == "ok":
                 self.db.save_fx_snapshot(fx_data)
+            if comm_data.get("status") == "ok":
+                self.db.save_commodity_snapshot(comm_data)
 
             self.last_feed_statuses = news_data.get("feed_statuses", [])
             new_news = self.db.upsert_news_items(news_data.get("items", []))
@@ -179,6 +185,7 @@ class MonitorEngine:
                 queue_data=queue_data,
                 weather_data=weather_data,
                 fx_data=fx_data,
+                comm_data=comm_data,
                 new_news=new_news,
                 allow_news_toast=had_news_before and self._bootstrapped,
             )
@@ -195,6 +202,8 @@ class MonitorEngine:
                 "queue_status": queue_data.get("status"),
                 "weather_status": weather_data.get("status"),
                 "fx_status": fx_data.get("status"),
+                "commodities_status": comm_data.get("status"),
+                "commodities_count": comm_data.get("count", 0),
             }
             self.broadcast("data_updated", summary)
             return summary
@@ -246,6 +255,7 @@ class MonitorEngine:
         queue_data: dict[str, Any],
         weather_data: dict[str, Any],
         fx_data: dict[str, Any],
+        comm_data: dict[str, Any],
         new_news: list[dict[str, Any]],
         allow_news_toast: bool,
     ) -> list[dict[str, Any]]:
@@ -355,6 +365,26 @@ class MonitorEngine:
                     if a:
                         alerts.append(a)
 
+        # 5. 进出口商品价格大幅异动预警
+        comm_th = float(settings.get("commodity_alert_threshold_pct", 3.0) or 3.0)
+        if comm_data and comm_data.get("status") == "ok":
+            for it in comm_data.get("items", []):
+                pct = float(it.get("change_pct", 0) or 0)
+                if abs(pct) >= comm_th:
+                    direction = "大涨" if pct > 0 else "大跌"
+                    dir_lbl = "进口重点" if it.get("direction") == "import" else "出口重点"
+                    a = self._emit_alert(
+                        settings,
+                        severity="medium",
+                        category="commodity",
+                        title=f"商品行情异动：{it['name_zh']} {direction} {abs(pct):.2f}%",
+                        message=f"[{dir_lbl}] 最新价 {it['price']} {it['unit_zh']}（来源：{it['exchange']}），请及时评估跨境采购与报价成本。",
+                        fingerprint=f"comm:{today_tag}:{it['code']}:{round(pct, 1)}",
+                        push_toast=allow_news_toast,
+                    )
+                    if a:
+                        alerts.append(a)
+
         return alerts
 
     # ---------- Read Models & Exports ----------
@@ -372,6 +402,8 @@ class MonitorEngine:
         queue = self.db.get_latest_queue()
         weather = self.db.get_latest_weather()
         fx = self.db.get_latest_fx()
+        commodities = self.db.get_latest_commodities()
+        custom_prices = self.db.list_custom_prices()
         news_all = self.db.list_news(limit=80)
         news_counts = self.db.get_news_counts()
         alerts = self.db.list_alerts(limit=40)
@@ -402,6 +434,8 @@ class MonitorEngine:
             "weather": weather,
             "fx": fx,
             "fx_history": self.db.get_fx_history(24),
+            "commodities": commodities,
+            "custom_prices": custom_prices,
             "news": news_all,
             "news_counts": news_counts,
             "milestones": extract_milestones(news_all),
@@ -498,6 +532,18 @@ class MonitorEngine:
             for nt in ov["notes"][:15]:
                 lines.append(f"- `[{nt['tag']}]` ({nt['created_at']} · {nt['author']}) {nt['content']}")
 
+        comm = ov.get("commodities") or {}
+        if comm.get("items"):
+            lines.extend(["", "## 六、进出口商品实时价格汇总", ""])
+            lines.append("| 方向 | 商品名称 | 最新价格 | 涨跌幅 | 折合人民币 | 折合美元 | 交易所 |")
+            lines.append("|---|---|---:|---:|---:|---:|---|")
+            for c in comm["items"]:
+                d_lbl = "进口" if c["direction"] == "import" else "出口"
+                lines.append(
+                    f"| {d_lbl} | {c['name_zh']} | {c['price']} {c['unit_zh']} | {c['change_pct']:+.2f}% | "
+                    f"{c.get('price_cny') or '--'} | {c.get('price_usd') or '--'} | {c['exchange']} |"
+                )
+
         content = "\n".join(lines)
         try:
             (EXPORT_DIR / fname).write_text(content, encoding="utf-8")
@@ -523,4 +569,43 @@ class MonitorEngine:
                     it["url"],
                 ]
             )
+        return fname, "\ufeff" + buf.getvalue()
+
+    def build_commodities_csv(self) -> tuple[str, str]:
+        ts = now_bjt_iso()
+        fname = f"霍尔果斯进出口商品实时价格_{ts[:10]}.csv"
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["类型", "进出口方向", "品类", "商品名称", "最新报价", "单位", "日涨跌幅(%)", "折合人民币", "折合美元", "折合坚戈(KZT)", "交易所/条款", "说明"])
+        comm = self.db.get_latest_commodities() or {}
+        for c in comm.get("items", []):
+            writer.writerow([
+                "实时行情",
+                "进口主力" if c["direction"] == "import" else "出口主力",
+                c["category"],
+                c["name_zh"],
+                c["price"],
+                c["unit_zh"],
+                f"{c['change_pct']:+.2f}%",
+                c.get("price_cny") or "",
+                c.get("price_usd") or "",
+                c.get("price_kzt") or "",
+                c["exchange"],
+                c.get("note_zh", ""),
+            ])
+        for cp in self.db.list_custom_prices():
+            writer.writerow([
+                "企业自维护报价",
+                "进口" if cp["direction"] == "import" else "出口",
+                cp["category"],
+                cp["name"],
+                cp["price"],
+                cp["unit"],
+                "--",
+                cp["price"] if cp["currency"] == "CNY" else "",
+                cp["price"] if cp["currency"] == "USD" else "",
+                cp["price"] if cp["currency"] == "KZT" else "",
+                cp["terms"],
+                cp.get("note", ""),
+            ])
         return fname, "\ufeff" + buf.getvalue()

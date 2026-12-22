@@ -116,6 +116,27 @@ class Database:
                     tag TEXT DEFAULT '现场通报',
                     content TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS commodity_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fetched_at TEXT NOT NULL,
+                    item_count INTEGER DEFAULT 0,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_comm_fetched ON commodity_snapshots(fetched_at DESC);
+
+                CREATE TABLE IF NOT EXISTS custom_commodity_prices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    updated_at TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    direction TEXT NOT NULL DEFAULT 'export',
+                    category TEXT NOT NULL DEFAULT 'general',
+                    price REAL NOT NULL,
+                    currency TEXT NOT NULL DEFAULT 'CNY',
+                    unit TEXT NOT NULL DEFAULT '元/吨',
+                    terms TEXT NOT NULL DEFAULT 'DAP 霍尔果斯',
+                    note TEXT DEFAULT ''
+                );
                 """
             )
             # Ensure defaults exist
@@ -463,3 +484,70 @@ class Database:
     def delete_note(self, note_id: int) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM dispatch_notes WHERE id = ?", (note_id,))
+
+    # ---------- Commodity Snapshots & Custom Port Quotes ----------
+    def save_commodity_snapshot(self, payload: dict[str, Any]) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO commodity_snapshots (fetched_at, item_count, payload_json) VALUES (?, ?, ?)",
+                (
+                    payload.get("fetched_at", now_bjt_iso()),
+                    int(payload.get("count", 0)),
+                    json.dumps(payload, ensure_ascii=False),
+                ),
+            )
+            conn.execute(
+                "DELETE FROM commodity_snapshots WHERE id NOT IN (SELECT id FROM commodity_snapshots ORDER BY id DESC LIMIT 120)"
+            )
+
+    def get_latest_commodities(self) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM commodity_snapshots ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            return json.loads(row["payload_json"]) if row else None
+
+    def add_custom_price(
+        self,
+        name: str,
+        direction: str,
+        category: str,
+        price: float,
+        currency: str,
+        unit: str,
+        terms: str = "DAP 霍尔果斯",
+        note: str = "",
+    ) -> dict[str, Any]:
+        ts = now_bjt_iso()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO custom_commodity_prices (
+                    updated_at, name, direction, category, price, currency, unit, terms, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ts, name.strip(), direction, category, float(price), currency, unit.strip(), terms.strip(), note.strip()),
+            )
+            return {
+                "id": cur.lastrowid,
+                "updated_at": ts,
+                "name": name.strip(),
+                "direction": direction,
+                "category": category,
+                "price": float(price),
+                "currency": currency,
+                "unit": unit.strip(),
+                "terms": terms.strip(),
+                "note": note.strip(),
+            }
+
+    def list_custom_prices(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM custom_commodity_prices ORDER BY id DESC LIMIT 100"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def delete_custom_price(self, item_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM custom_commodity_prices WHERE id = ?", (item_id,))

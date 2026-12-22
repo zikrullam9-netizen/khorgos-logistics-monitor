@@ -24,6 +24,7 @@ class SettingsPatch(BaseModel):
     alert_on_weather_risk: bool | None = None
     alert_on_keyword_hit: bool | None = None
     fx_alert_threshold_pct: float | None = None
+    commodity_alert_threshold_pct: float | None = None
     alert_keywords: list[str] | None = None
     custom_rss_urls: list[str] | None = None
     sound_enabled: bool | None = None
@@ -33,6 +34,17 @@ class NoteCreate(BaseModel):
     content: str
     author: str = "一线调度"
     tag: str = "现场通报"
+
+
+class CustomPriceCreate(BaseModel):
+    name: str
+    direction: str = "export"
+    category: str = "general"
+    price: float
+    currency: str = "CNY"
+    unit: str = "元/吨"
+    terms: str = "DAP 霍尔果斯"
+    note: str = ""
 
 
 def create_app(engine: MonitorEngine) -> FastAPI:
@@ -133,6 +145,44 @@ def create_app(engine: MonitorEngine) -> FastAPI:
         engine.db.delete_note(note_id)
         engine.broadcast("note_deleted", {"id": note_id})
         return {"ok": True}
+
+    @app.get("/api/commodities")
+    async def api_commodities():
+        return {
+            "commodities": engine.db.get_latest_commodities(),
+            "custom_prices": engine.db.list_custom_prices(),
+        }
+
+    @app.post("/api/custom-prices")
+    async def api_add_custom_price(body: CustomPriceCreate):
+        if not body.name.strip():
+            return JSONResponse({"error": "商品名称不能为空"}, status_code=400)
+        item = engine.db.add_custom_price(
+            name=body.name,
+            direction=body.direction,
+            category=body.category,
+            price=body.price,
+            currency=body.currency,
+            unit=body.unit,
+            terms=body.terms,
+            note=body.note,
+        )
+        engine.broadcast("custom_price_updated", item)
+        return item
+
+    @app.delete("/api/custom-prices/{item_id}")
+    async def api_delete_custom_price(item_id: int):
+        engine.db.delete_custom_price(item_id)
+        engine.broadcast("custom_price_updated", {"deleted_id": item_id})
+        return {"ok": True}
+
+    @app.get("/api/export/commodities-csv")
+    async def api_export_commodities_csv():
+        fname, content = engine.build_commodities_csv()
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"
+        }
+        return PlainTextResponse(content, media_type="text/csv; charset=utf-8", headers=headers)
 
     @app.get("/api/export/markdown")
     async def api_export_markdown():
