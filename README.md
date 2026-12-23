@@ -2,7 +2,7 @@
 
 面向中哈跨境物流、报关行、车队调度及外贸企业的 **Windows 桌面端实时监测工作台**（带系统托盘常驻、未读预警红点徽标与 Windows 原生弹窗提醒），提供 **中国国内特供版** 与 **全球多语种版** 两套绿色免安装 `.exe` 程序。
 
-> **免安装直接下载**：前往本仓库右侧 **[Releases (v1.4.0)](../../releases/latest)** 下载单文件 `.exe`，双击即可运行（无需安装 Python）。
+> **免安装直接下载**：前往本仓库右侧 **[Releases (v1.5.0)](../../releases/latest)** 下载 Windows `.exe` 或 **安卓独立手机版 `.apk`**；**苹果 iPhone / 安卓通用独立手机网页版 (PWA)** 请直接打开：**[https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/](https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/)**（iPhone Safari 点击分享→「添加到主屏幕」即可像原生 App 一样全屏运行，每 15 分钟云端自动更新）。
 
 ---
 
