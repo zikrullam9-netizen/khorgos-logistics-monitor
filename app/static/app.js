@@ -1374,18 +1374,42 @@ $("wxArticleImportForm").addEventListener("submit", async (e) => {
   const url = $("wxArticleUrl").value.trim();
   if (!url) return;
   try {
-    const res = await fetchJSON("/api/wechat/articles/import", {
+    const resp = await fetch("/api/wechat/articles/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
     });
+    const res = await resp.json();
     if (res.ok) {
       $("wxArticleUrl").value = "";
       showToast("抓取成功", `已归档【${res.article.account_name}】${res.article.title}`);
       loadWechatStatus();
+    } else {
+      showToast("抓取提示", res.error || "请改用下方「快速手动粘贴归档」", "high");
     }
   } catch (err) {
-    showToast("抓取失败", "请确认链接为公开的微信公众号文章链接（mp.weixin.qq.com/s/...）", "high");
+    showToast("抓取失败", "网络异常，请改用下方「快速手动粘贴归档」", "high");
+  }
+});
+
+$("wxArticleManualForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = $("wxManTitle").value.trim();
+  if (!title) return;
+  const res = await fetchJSON("/api/wechat/articles/manual", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      account_name: $("wxManAcc").value.trim() || "微信公众号",
+      title,
+      summary: $("wxManSummary").value.trim(),
+    }),
+  });
+  if (res.ok) {
+    $("wxManTitle").value = "";
+    $("wxManSummary").value = "";
+    showToast("归档成功", `已保存【${res.article.account_name}】${res.article.title}`);
+    loadWechatStatus();
   }
 });
 

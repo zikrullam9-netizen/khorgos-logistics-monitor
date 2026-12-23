@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -16,6 +16,9 @@ from .config import STATIC_DIR
 from .engine import MonitorEngine
 from .wechat import (
     OFFICIAL_MINI_PROGRAMS,
+    build_executive_summary,
+    build_mobile_wechat_html,
+    build_mobile_wechat_markdown,
     fetch_watched_accounts_updates,
     fetch_wechat_article_by_url,
     generate_qr_base64,
@@ -82,6 +85,13 @@ class RailShipmentStagePatch(BaseModel):
 
 class WeChatArticleImport(BaseModel):
     url: str
+
+
+class WeChatArticleManual(BaseModel):
+    account_name: str = "微信公众号"
+    title: str
+    summary: str = ""
+    url: str = ""
 
 
 class WeChatPushRequest(BaseModel):
@@ -313,6 +323,30 @@ def create_app(engine: MonitorEngine) -> FastAPI:
         except Exception as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
+    @app.post("/api/wechat/articles/manual")
+    async def api_wechat_manual_article(body: WeChatArticleManual):
+        if not body.title.strip():
+            return JSONResponse({"ok": False, "error": "标题不能为空"}, status_code=400)
+        import hashlib
+
+        fallback_url = body.url.strip() or f"manual://wechat/{hashlib.md5(body.title.encode('utf-8')).hexdigest()[:12]}"
+        saved = engine.db.upsert_wechat_article(
+            {
+                "account_name": body.account_name.strip() or "微信公众号",
+                "title": body.title.strip(),
+                "url": fallback_url,
+                "summary": body.summary.strip()[:300],
+                "source_type": "manual_paste",
+            }
+        )
+        engine.broadcast("wechat_updated", saved)
+        return {"ok": True, "article": saved}
+
+    @app.get("/api/wechat/preview-html")
+    async def api_wechat_preview_html():
+        ov = engine.get_overview()
+        return HTMLResponse(build_mobile_wechat_html(ov))
+
     @app.post("/api/wechat/articles/refresh")
     async def api_wechat_refresh_watched():
         watched = engine.db.get_settings().get("wechat_watched_accounts") or []
@@ -333,25 +367,20 @@ def create_app(engine: MonitorEngine) -> FastAPI:
     @app.post("/api/wechat/push")
     async def api_wechat_push(body: WeChatPushRequest):
         settings = engine.db.get_settings()
+        ov = engine.get_overview()
+        html_body = ""
         if body.mode == "brief":
-            _, md = engine.build_markdown_brief()
-            title = "霍尔果斯口岸国际物流实时汇总简报"
-            content = md[:3500]
+            title = f"霍尔果斯口岸物流监测日报（畅通评分 {ov.get('corridor_health_score', '--')}/100）"
+            content = build_mobile_wechat_markdown(ov)
+            html_body = build_mobile_wechat_html(ov)
         elif body.mode == "custom" and body.content.strip():
             title = body.title.strip() or "霍尔果斯口岸物流通知"
             content = body.content.strip()
         else:
-            ov = engine.get_overview()
-            p = (ov.get("queue") or {}).get("primary") or {}
-            rk = (ov.get("railway") or {}).get("kpis") or {}
-            title = "【连接测试】霍尔果斯口岸物流实时监测"
-            content = (
-                f"微信公众号 / 微信消息推送连接成功！\n\n"
-                f"- 走廊综合畅通评分：{ov.get('corridor_health_score')}/100\n"
-                f"- 努尔饶尔-霍尔果斯拥堵度：{p.get('congestion_index', '--')}/100（最早可约：{p.get('first_100mrp_date', '--')}）\n"
-                f"- 中欧班列年内累计：{rk.get('ytd_label', '9,000+ 列')}（{rk.get('routes_count', 91)} 条线路）"
-            )
-        return send_wechat_push(settings, title, content)
+            title = "【测试】霍尔果斯口岸国际物流监测 · 手机专版"
+            content = build_mobile_wechat_markdown(ov)
+            html_body = build_mobile_wechat_html(ov)
+        return send_wechat_push(settings, title, content, html_content=html_body)
 
     @app.get("/api/miniprogram/dashboard")
     async def api_miniprogram_dashboard(request: Request):
@@ -369,13 +398,16 @@ def create_app(engine: MonitorEngine) -> FastAPI:
             {
                 "id": p.get("id"),
                 "cn_name": p.get("cn_name"),
+                "region": p.get("region"),
                 "is_primary": p.get("is_primary"),
                 "congestion_index": p.get("congestion_index"),
                 "status_label": p.get("status_label"),
+                "status_level": p.get("status_level"),
                 "today_1mrp": p.get("today_1mrp"),
                 "today_100mrp": p.get("today_100mrp"),
                 "next7_total": (p.get("next7_1mrp_total") or 0) + (p.get("next7_100mrp_total") or 0),
                 "first_100mrp_date": p.get("first_100mrp_date"),
+                "days30": (p.get("days") or [])[:30],
             }
             for p in q.get("ports", [])
         ]
@@ -384,11 +416,15 @@ def create_app(engine: MonitorEngine) -> FastAPI:
             "app_name": ov.get("app_name"),
             "server_time": ov.get("server_time"),
             "updated_at": (ov.get("runtime") or {}).get("last_refresh_at"),
+            "is_refreshing": (ov.get("runtime") or {}).get("is_refreshing", False),
             "corridor_health_score": ov.get("corridor_health_score"),
             "primary_queue": q.get("primary"),
             "ports": ports_compact,
             "khorgos_weather": (w.get("nodes") or [None])[0],
+            "weather_nodes": w.get("nodes") or [],
             "weather_overall_risk": w.get("overall_risk_label"),
+            "fx_rates": fx.get("rates") or [],
+            "fx_source": fx.get("source_name"),
             "fx_summary": {
                 "has_boc": fx.get("has_boc"),
                 "kzt": fx_by.get("KZT", {}).get("rate_per_cny"),
@@ -400,9 +436,20 @@ def create_app(engine: MonitorEngine) -> FastAPI:
                 **(rail.get("kpis") or {}),
                 "transfer_label": (rail.get("transfer") or {}).get("label"),
                 "transfer_detail": (rail.get("transfer") or {}).get("detail"),
+                "gauge_info": (rail.get("transfer") or {}).get("gauge_info"),
+                "routes": rail.get("routes") or [],
+                "reforms": rail.get("reforms") or [],
+            },
+            "commodities_meta": {
+                "count": comm.get("count", 0),
+                "up_count": comm.get("up_count", 0),
+                "down_count": comm.get("down_count", 0),
+                "top_gainer": comm.get("top_gainer"),
+                "top_loser": comm.get("top_loser"),
             },
             "top_commodities": (comm.get("items") or [])[:10],
-            "latest_alerts": (ov.get("alerts") or [])[:6],
+            "all_commodities": comm.get("items") or [],
+            "latest_alerts": (ov.get("alerts") or [])[:8],
             "latest_news": [
                 {
                     "title": n.get("title"),
@@ -411,9 +458,10 @@ def create_app(engine: MonitorEngine) -> FastAPI:
                     "published_at": n.get("published_at"),
                     "url": n.get("url"),
                 }
-                for n in (ov.get("news") or [])[:10]
+                for n in (ov.get("news") or [])[:15]
             ],
-            "wechat_articles": (ov.get("wechat_articles") or [])[:10],
+            "wechat_articles": (ov.get("wechat_articles") or [])[:12],
+            "executive_summary": build_executive_summary(ov),
         }
 
     @app.get("/api/export/markdown")

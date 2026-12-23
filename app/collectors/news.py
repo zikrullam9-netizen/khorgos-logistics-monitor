@@ -209,10 +209,127 @@ def _fetch_so360_feed(
         return feed["id"], items_out, f"{type(exc).__name__}: {exc}"
 
 
+def _fetch_cctv_feed(
+    feed: dict[str, Any], alert_keywords: list[str]
+) -> tuple[str, list[dict[str, Any]], str | None]:
+    """Rock-solid China-direct collector via CCTV official search JSON API (zero anti-bot)."""
+    fetched_at = now_bjt_iso()
+    q = feed.get("query", "霍尔果斯口岸")
+    session = _make_session()
+    items_out: list[dict[str, Any]] = []
+    # Require Khorgos / Xinjiang / China-Europe / Central Asia logistics context (exclude unrelated southern ports)
+    relevance_pat = re.compile(
+        r"霍尔果斯|伊犁|阿拉山口|巴克图|都拉塔|新疆|中欧班列|中亚班列|哈萨克|阿腾科里|努尔饶尔|努尔卓尔|乌鲁木齐海关|中亚|中哈|丝路|跨里海|欧亚班列"
+    )
+    skip_pat = re.compile(r"^《(?:新闻联播|朝闻天下|中国新闻|今日环球|晚间新闻|东方时空|新闻30分)》")
+
+    try:
+        url = f"https://search.cctv.com/ifsearch.php?page=1&qtext={quote(q)}&sort=date&pageSize=25&type=web"
+        resp = session.get(url, timeout=12, verify=False)
+        resp.raise_for_status()
+        data = resp.json()
+        for row in data.get("list") or []:
+            raw_title = (row.get("all_title") or row.get("title") or "").strip()
+            title = html.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+            link = (row.get("urllink") or "").strip()
+            if not title or not link.startswith("http"):
+                continue
+            if skip_pat.match(title):
+                continue
+            if not relevance_pat.search(title):
+                continue
+            source = (row.get("channel") or "央视网").strip()
+            pub_iso = _parse_pubdate(row.get("uploadtime") or "")
+            cat, tags, matched_kw = _classify_tags_and_category(title, feed["category"], alert_keywords)
+            title_norm = _normalize_title(title)
+            item_id = hashlib.sha1(f"{title_norm}:{link[:80]}".encode("utf-8")).hexdigest()[:16]
+            items_out.append(
+                {
+                    "id": item_id,
+                    "title": title,
+                    "title_norm": title_norm,
+                    "url": link,
+                    "source": source,
+                    "feed_id": feed["id"],
+                    "category": cat,
+                    "lang": "zh",
+                    "published_at": pub_iso,
+                    "fetched_at": fetched_at,
+                    "summary": "",
+                    "tags": tags,
+                    "matched_keywords": matched_kw,
+                    "is_important": len(matched_kw) > 0 or feed["category"] == "alert_watch",
+                }
+            )
+        return feed["id"], items_out, None
+    except Exception as exc:
+        return feed["id"], items_out, f"{type(exc).__name__}: {exc}"
+
+
+def _fetch_thepaper_feed(
+    feed: dict[str, Any], alert_keywords: list[str]
+) -> tuple[str, list[dict[str, Any]], str | None]:
+    """Rock-solid China-direct collector via ThePaper (澎湃新闻) official JSON API."""
+    fetched_at = now_bjt_iso()
+    q = feed.get("query", "霍尔果斯口岸")
+    session = _make_session()
+    items_out: list[dict[str, Any]] = []
+    try:
+        resp = session.post(
+            "https://api.thepaper.cn/search/web/news",
+            json={"word": q, "orderType": 3, "pageNum": 1, "pageSize": 20, "searchType": 1},
+            timeout=12,
+            verify=False,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        for row in ((data.get("data") or {}).get("list") or []):
+            raw_title = row.get("name") or ""
+            title = html.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+            cid = str(row.get("contId") or "").strip()
+            link = (row.get("link") or "").strip()
+            if not link.startswith("http") and cid:
+                link = f"https://www.thepaper.cn/newsDetail_forward_{cid}"
+            if not title or not link:
+                continue
+            node_name = ((row.get("nodeInfo") or {}).get("name") or "").strip()
+            source = f"澎湃·{node_name}" if node_name else "澎湃新闻"
+            pub_iso = _parse_pubdate(row.get("pubTime") or "")
+            cat, tags, matched_kw = _classify_tags_and_category(title, feed["category"], alert_keywords)
+            title_norm = _normalize_title(title)
+            item_id = hashlib.sha1(f"{title_norm}:{link[:80]}".encode("utf-8")).hexdigest()[:16]
+            items_out.append(
+                {
+                    "id": item_id,
+                    "title": title,
+                    "title_norm": title_norm,
+                    "url": link,
+                    "source": source,
+                    "feed_id": feed["id"],
+                    "category": cat,
+                    "lang": "zh",
+                    "published_at": pub_iso,
+                    "fetched_at": fetched_at,
+                    "summary": "",
+                    "tags": tags,
+                    "matched_keywords": matched_kw,
+                    "is_important": len(matched_kw) > 0 or feed["category"] == "alert_watch",
+                }
+            )
+        return feed["id"], items_out, None
+    except Exception as exc:
+        return feed["id"], items_out, f"{type(exc).__name__}: {exc}"
+
+
 def _fetch_single_feed(
     feed: dict[str, Any], alert_keywords: list[str]
 ) -> tuple[str, list[dict[str, Any]], str | None]:
-    if feed.get("type") == "so360_html":
+    ftype = feed.get("type", "rss")
+    if ftype == "cctv_json":
+        return _fetch_cctv_feed(feed, alert_keywords)
+    if ftype == "thepaper_json":
+        return _fetch_thepaper_feed(feed, alert_keywords)
+    if ftype == "so360_html":
         return _fetch_so360_feed(feed, alert_keywords)
 
     url = _build_feed_url(feed)

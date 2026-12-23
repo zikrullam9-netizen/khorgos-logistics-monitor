@@ -773,8 +773,9 @@
                 <p class="card-desc">配置任意一种通道后，即可一键把今日汇总简报发到手机微信，并自动推送放号/极端天气/异动预警</p>
               </div>
               <div class="btn-group">
+                <a class="btn btn-outline btn-sm" href="/api/wechat/preview-html" target="_blank" rel="noopener" style="text-decoration:none">预览手机推送效果 ↗</a>
                 <button type="button" id="btnWxTestPush" class="btn btn-outline btn-sm">发送测试微信消息</button>
-                <button type="button" id="btnWxPushBrief" class="btn btn-primary btn-sm">一键推送今日简报到微信</button>
+                <button type="button" id="btnWxPushBrief" class="btn btn-primary btn-sm">推送完整手机日报 + 总结</button>
               </div>
             </div>
             <form id="wxPushForm" class="form-stack">
@@ -861,13 +862,25 @@
               </div>
               <form id="wxArticleImportForm" class="form-stack" style="margin-bottom:14px">
                 <label class="field">
-                  <span>粘贴微信公众号文章链接（mp.weixin.qq.com/s/...）</span>
+                  <span>粘贴微信公众号文章链接或整段微信分享文本（自动提取链接）</span>
                   <div class="btn-group">
-                    <input id="wxArticleUrl" type="url" class="input" style="flex:1" placeholder="https://mp.weixin.qq.com/s/..." required />
+                    <input id="wxArticleUrl" type="text" class="input" style="flex:1" placeholder="直接粘贴 https://mp.weixin.qq.com/s/... 或微信转发文本" required />
                     <button type="submit" class="btn btn-primary btn-sm">抓取入库</button>
                   </div>
                 </label>
               </form>
+
+              <details style="margin-bottom:14px;padding:10px 12px;border-radius:8px;background:var(--subtle-bg);border:1px solid var(--border);">
+                <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--brand);">遇到微信防爬验证？点此「快速手动粘贴归档」</summary>
+                <form id="wxArticleManualForm" class="form-stack" style="margin-top:10px;">
+                  <div class="form-two">
+                    <input id="wxManAcc" type="text" class="input" value="霍尔果斯发布" placeholder="公众号名称" />
+                    <input id="wxManTitle" type="text" class="input" placeholder="文章标题（必填）" required />
+                  </div>
+                  <textarea id="wxManSummary" class="input textarea" rows="2" placeholder="粘贴重点摘要或全文片段..."></textarea>
+                  <div><button type="submit" class="btn btn-outline btn-sm">直接归档保存</button></div>
+                </form>
+              </details>
 
               <form id="wxWatchedForm" class="form-stack">
                 <label class="field">
