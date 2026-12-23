@@ -25,6 +25,7 @@ def build_one(name: str, entry: str, icon_path: Path) -> None:
         "--collect-all=pythonnet",
         "--collect-all=pystray",
         "--collect-all=winotify",
+        "--collect-all=qrcode",
         "--hidden-import=uvicorn.logging",
         "--hidden-import=uvicorn.loops",
         "--hidden-import=uvicorn.loops.auto",

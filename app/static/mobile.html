@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>霍尔果斯口岸物流 · 微信移动看板</title>
+  <style>
+    :root {
+      --bg: #f4f6f9; --card: #ffffff; --border: #e5e9f0;
+      --text: #111827; --muted: #6b7280; --brand: #165dff;
+      --green: #0f8a5f; --red: #d92d20; --amber: #b45309;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px; line-height: 1.5; padding-bottom: 28px;
+    }
+    .hdr {
+      position: sticky; top: 0; z-index: 20;
+      background: #fff; border-bottom: 1px solid var(--border);
+      padding: 12px 14px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .hdr h1 { font-size: 15.5px; font-weight: 800; }
+    .hdr-sub { font-size: 11px; color: var(--muted); }
+    .btn-ref {
+      background: var(--brand); color: #fff; border: none; border-radius: 7px;
+      padding: 6px 12px; font-size: 12.5px; font-weight: 700;
+    }
+    .wrap { padding: 12px; display: flex; flex-direction: column; gap: 11px; max-width: 680px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 11px; padding: 13px 14px; }
+    .card-t { font-size: 14px; font-weight: 800; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; background: #edf3ff; color: var(--brand); }
+    .p-red { background: #fef2f2; color: var(--red); }
+    .p-green { background: #ecfdf5; color: var(--green); }
+    .p-amber { background: #fffbeb; color: var(--amber); }
+    .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .box { background: #f7f9fc; border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; }
+    .box-k { font-size: 11px; color: var(--muted); }
+    .box-v { font-size: 18px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .box-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .row-item { padding: 8px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .row-item:last-child { border-bottom: none; }
+    .news-a { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); text-decoration: none; color: inherit; }
+    .news-a:last-child { border-bottom: none; }
+    .news-t { font-weight: 700; font-size: 13.5px; color: var(--text); }
+    .news-m { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .footer-tip { text-align: center; font-size: 11px; color: var(--muted); margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <header class="hdr">
+    <div>
+      <h1>霍尔果斯口岸国际物流监测</h1>
+      <div class="hdr-sub" id="mTime">正在连接桌面主程序...</div>
+    </div>
+    <button class="btn-ref" onclick="loadMobile()">刷新</button>
+  </header>
+
+  <div class="wrap">
+    <div class="card">
+      <div class="card-t"><span>核心指标速览</span><span id="mScore" class="pill">评分 --</span></div>
+      <div class="grid2" id="mKpis"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-t"><span>中哈 5 大口岸电子排号</span><span class="pill">CarGoRuqsat</span></div>
+      <div id="mQueue"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-t"><span>中欧（中亚）班列实况</span><span id="mRailTransfer" class="pill p-green">--</span></div>
+      <div class="grid2" id="mRail"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-t"><span>进出口重点商品实时报价</span><span class="pill">27 种行情</span></div>
+      <div id="mComm"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-t"><span>最新口岸公告与情报</span></div>
+      <div id="mNews"></div>
+    </div>
+
+    <div class="footer-tip">由 霍尔果斯物流监控·中国国内特供版 实时提供数据</div>
+  </div>
+
+  <script>
+    const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    async function loadMobile() {
+      try {
+        const res = await fetch("/api/miniprogram/dashboard");
+        const d = await res.json();
+        document.getElementById("mTime").textContent = "同步时间：" + (d.updated_at || d.server_time);
+        const sc = d.corridor_health_score || 0;
+        const scEl = document.getElementById("mScore");
+        scEl.textContent = "畅通评分 " + sc + "/100";
+        scEl.className = "pill " + (sc < 45 ? "p-red" : sc < 70 ? "p-amber" : "p-green");
+
+        const p = d.primary_queue || {};
+        const kh = d.khorgos_weather || {};
+        const fx = d.fx_summary || {};
+        document.getElementById("mKpis").innerHTML = `
+          <div class="box">
+            <div class="box-k">霍尔果斯公路拥堵度</div>
+            <div class="box-v" style="color:${p.congestion_index>=80?'var(--red)':'var(--brand)'}">${p.congestion_index ?? '--'}/100</div>
+            <div class="box-s">${esc(p.status_label||'--')} · 最早 ${esc(p.first_100mrp_date||'--')}</div>
+          </div>
+          <div class="box">
+            <div class="box-k">霍尔果斯实时气象</div>
+            <div class="box-v">${kh.temp_c ?? '--'}°C</div>
+            <div class="box-s">${esc(kh.weather_desc||'--')} · 阵风 ${kh.gust_kmh??'--'}km/h</div>
+          </div>
+          <div class="box">
+            <div class="box-k">中行坚戈牌价 (1元)</div>
+            <div class="box-v">${fx.kzt ? fx.kzt.toFixed(2) : '--'} ₸</div>
+            <div class="box-s">100元 ≈ ${fx.kzt ? Math.round(fx.kzt*100) : '--'} 坚戈</div>
+          </div>
+          <div class="box">
+            <div class="box-k">美元 / 卢布折算</div>
+            <div class="box-v">${fx.usd_cny ? fx.usd_cny.toFixed(2) : '--'} 元</div>
+            <div class="box-s">100卢布 = ${fx.rub100_cny ? fx.rub100_cny.toFixed(2) : '--'}元</div>
+          </div>`;
+
+        document.getElementById("mQueue").innerHTML = (d.ports || []).map(x => `
+          <div class="row-item">
+            <div>
+              <strong>${esc(x.cn_name)}</strong>
+              <div style="font-size:11px;color:var(--muted)">最早可约：${esc(x.first_100mrp_date)} · 7日余号 ${x.next7_total}</div>
+            </div>
+            <span class="pill ${x.congestion_index>=80?'p-red':x.congestion_index>=55?'p-amber':'p-green'}">${esc(x.status_label)} ${x.congestion_index}</span>
+          </div>`).join("");
+
+        const r = d.railway || {};
+        document.getElementById("mRailTransfer").textContent = r.transfer_label || "正常";
+        document.getElementById("mRail").innerHTML = `
+          <div class="box"><div class="box-k">年内累计班列</div><div class="box-v" style="color:var(--brand)">${esc(r.ytd_label||'--')}</div><div class="box-s">日均 ${r.avg_daily_trains||'--'} 列</div></div>
+          <div class="box"><div class="box-k">常态化开行线路</div><div class="box-v">${r.routes_count||'--'} 条</div><div class="box-s">${r.countries_count||18}国 ${r.cities_count||46}城 · ${r.timetable_routes||4}条时刻表</div></div>`;
+
+        document.getElementById("mComm").innerHTML = (d.top_commodities || []).map(c => `
+          <div class="row-item">
+            <div>
+              <strong>${esc(c.name_zh)}</strong> <span style="font-size:11px;color:var(--muted)">(${c.direction==='import'?'进口':'出口'})</span>
+              <div style="font-size:11px;color:var(--muted)">${esc(c.exchange)} · ≈ $${c.price_usd||'--'}</div>
+            </div>
+            <div style="text-align:right">
+              <strong>${Number(c.price).toLocaleString("zh-CN")} ${esc(c.unit_zh)}</strong>
+              <div style="font-size:11px;font-weight:700;color:${c.change_pct>0?'var(--red)':'var(--green)'}">${c.change_pct>0?'+':''}${c.change_pct}%</div>
+            </div>
+          </div>`).join("");
+
+        document.getElementById("mNews").innerHTML = (d.latest_news || []).map(n => `
+          <a class="news-a" href="${esc(n.url)}" target="_blank">
+            <div class="news-t">${esc(n.title)}</div>
+            <div class="news-m">${esc(n.source)} · ${esc((n.published_at||'').slice(5,16))}</div>
+          </a>`).join("");
+      } catch (e) {
+        document.getElementById("mTime").textContent = "刷新失败：" + e.message;
+      }
+    }
+    loadMobile();
+  </script>
+</body>
+</html>

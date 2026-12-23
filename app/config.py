@@ -350,4 +350,23 @@ DEFAULT_SETTINGS = {
     "alert_keywords": DEFAULT_ALERT_KEYWORDS,
     "custom_rss_urls": [],
     "sound_enabled": True,
+    # 微信生态联动配置（国内特供版）
+    "wechat_push_enabled": False,
+    "wechat_mp_appid": "",
+    "wechat_mp_appsecret": "",
+    "wechat_mp_template_id": "",
+    "wechat_mp_openid": "",
+    "wechat_pushplus_token": "",
+    "wechat_wxpusher_token": "",
+    "wechat_wxpusher_uid": "",
+    "wechat_serverchan_key": "",
+    "wechat_wecom_webhook": "",
+    "wechat_watched_accounts": [
+        "霍尔果斯发布",
+        "乌鲁木齐海关12360",
+        "霍尔果斯零距离",
+        "新疆铁路",
+        "霍尔果斯口岸",
+    ],
+    "miniprogram_api_key": "",
 }

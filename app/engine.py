@@ -21,6 +21,7 @@ from . import config
 from .config import EXPORT_DIR
 from .database import BJT, Database, now_bjt_iso
 from .notifier import DesktopNotifier
+from .wechat import fetch_watched_accounts_updates, send_wechat_push
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +192,17 @@ class MonitorEngine:
             if rail_data.get("status") == "ok":
                 self.db.save_railway_snapshot(rail_data)
 
+            # In China Domestic Edition, also refresh watched WeChat Official Account public updates
+            if config.EDITION == "cn":
+                watched = settings.get("wechat_watched_accounts") or []
+                if watched:
+                    try:
+                        wx_updates = fetch_watched_accounts_updates(watched)
+                        for wu in wx_updates[:12]:
+                            self.db.upsert_wechat_article(wu)
+                    except Exception:
+                        pass
+
             # Evaluate alert rules
             created_alerts = self._evaluate_alerts(
                 settings=settings,
@@ -260,6 +272,12 @@ class MonitorEngine:
                 link=link,
                 sound=bool(settings.get("sound_enabled", True)),
             )
+        if push_toast and config.EDITION == "cn" and settings.get("wechat_push_enabled", False):
+            threading.Thread(
+                target=send_wechat_push,
+                args=(settings, f"【霍尔果斯物流预警】{title}", message, link),
+                daemon=True,
+            ).start()
         return alert
 
     def _evaluate_alerts(
@@ -454,6 +472,7 @@ class MonitorEngine:
             "custom_prices": custom_prices,
             "railway": railway,
             "rail_shipments": rail_shipments,
+            "wechat_articles": self.db.list_wechat_articles(limit=40) if config.EDITION == "cn" else [],
             "news": news_all,
             "news_counts": news_counts,
             "milestones": extract_milestones(news_all),

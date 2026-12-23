@@ -1,0 +1,57 @@
+<view class="container">
+  <view class="header-card">
+    <view class="title-row">
+      <text class="title">霍尔果斯口岸实时监测</text>
+      <text class="score-badge">畅通评分 {{dashboard.corridor_health_score || '--'}}/100</text>
+    </view>
+    <text class="sub">同步时间：{{dashboard.updated_at || '下拉刷新获取最新数据'}}</text>
+  </view>
+
+  <view class="card">
+    <view class="card-title">中哈 5 大公路口岸排号（CarGoRuqsat）</view>
+    <view class="row" wx:for="{{dashboard.ports}}" wx:key="id">
+      <view>
+        <text class="bold">{{item.cn_name}}</text>
+        <view class="muted">最早可约：{{item.first_100mrp_date}} · 7日余号 {{item.next7_total}}</view>
+      </view>
+      <text class="pill {{item.congestion_index >= 80 ? 'pill-red' : 'pill-green'}}">{{item.status_label}} {{item.congestion_index}}</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">中欧（中亚）班列运行实况</view>
+    <view class="grid2">
+      <view class="stat-box">
+        <text class="muted">年内累计通行</text>
+        <text class="big-val">{{dashboard.railway.ytd_label || '--'}}</text>
+      </view>
+      <view class="stat-box">
+        <text class="muted">常态化线路</text>
+        <text class="big-val">{{dashboard.railway.routes_count || '--'}} 条</text>
+      </view>
+    </view>
+    <view class="muted" style="margin-top:12rpx;">阿腾科里换装：{{dashboard.railway.transfer_label || '正常'}}</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">进出口核心商品实时报价</view>
+    <view class="row" wx:for="{{dashboard.top_commodities}}" wx:key="code">
+      <view>
+        <text class="bold">{{item.name_zh}}</text>
+        <view class="muted">{{item.exchange}} · 约 ${{item.price_usd}}</view>
+      </view>
+      <view style="text-align:right;">
+        <text class="bold">{{item.price}} {{item.unit_zh}}</text>
+        <view class="{{item.change_pct > 0 ? 'up' : 'down'}}">{{item.change_pct > 0 ? '+' : ''}}{{item.change_pct}}%</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">最新口岸公告与情报</view>
+    <view class="news-row" wx:for="{{dashboard.latest_news}}" wx:key="title">
+      <text class="bold">{{item.title}}</text>
+      <view class="muted">{{item.source}} · {{item.published_at}}</view>
+    </view>
+  </view>
+</view>

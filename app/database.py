@@ -156,6 +156,18 @@ class Database:
                     eta TEXT DEFAULT '',
                     note TEXT DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS wechat_articles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fetched_at TEXT NOT NULL,
+                    account_name TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    url TEXT UNIQUE NOT NULL,
+                    published_at TEXT NOT NULL,
+                    summary TEXT DEFAULT '',
+                    source_type TEXT DEFAULT 'manual_url'
+                );
+                CREATE INDEX IF NOT EXISTS idx_wx_pub ON wechat_articles(published_at DESC);
                 """
             )
             # Ensure defaults exist
@@ -634,3 +646,41 @@ class Database:
     def delete_rail_shipment(self, item_id: int) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM rail_shipments WHERE id = ?", (item_id,))
+
+    # ---------- WeChat Official Account Articles ----------
+    def upsert_wechat_article(self, item: dict[str, Any]) -> dict[str, Any]:
+        ts = now_bjt_iso()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO wechat_articles (fetched_at, account_name, title, url, published_at, summary, source_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(url) DO UPDATE SET
+                    account_name=excluded.account_name,
+                    title=excluded.title,
+                    summary=excluded.summary,
+                    fetched_at=excluded.fetched_at
+                """,
+                (
+                    ts,
+                    item.get("account_name", "微信公众号"),
+                    item.get("title", ""),
+                    item.get("url", ""),
+                    item.get("published_at", ts),
+                    item.get("summary", ""),
+                    item.get("source_type", "manual_url"),
+                ),
+            )
+            row = conn.execute("SELECT * FROM wechat_articles WHERE url = ?", (item.get("url", ""),)).fetchone()
+            return dict(row) if row else {**item, "fetched_at": ts}
+
+    def list_wechat_articles(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM wechat_articles ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def delete_wechat_article(self, item_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM wechat_articles WHERE id = ?", (item_id,))

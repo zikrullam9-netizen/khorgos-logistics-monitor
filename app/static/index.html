@@ -56,6 +56,10 @@
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
           <span data-i18n="navNotes">现场调度台账</span>
         </button>
+        <button id="navWechatBtn" class="nav-item hidden" data-tab="wechat">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          <span>微信公众号 / 小程序</span>
+        </button>
         <button class="nav-item" data-tab="settings">
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
           <span data-i18n="navSettings">数据源与设置</span>
@@ -705,6 +709,186 @@
                 </div>
               </div>
               <div id="notesList" class="notes-stack"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: WECHAT OFFICIAL ACCOUNT & MINI PROGRAM (CN EDITION) -->
+        <section id="panel-wechat" class="panel">
+          <!-- Top Row: Phone WeChat Scan & Mini Program API Connection -->
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">手机微信扫码直连 &amp; 微信小程序接口</h2>
+                  <p class="card-desc">同一 Wi-Fi 下手机微信扫一扫立即查看移动看板；或导入自带小程序源码直连本机 API</p>
+                </div>
+                <span class="status-pill tag-low">国内特供版专属</span>
+              </div>
+              <div class="wx-qr-wrap">
+                <div class="wx-qr-box">
+                  <img id="wxMobileQr" alt="手机微信扫码直连二维码" width="164" height="164" />
+                  <div class="wx-qr-cap">手机微信扫一扫 · 打开移动看板</div>
+                </div>
+                <div class="wx-info-col">
+                  <div class="kv-row">
+                    <span class="kv-k">微信移动看板地址（同 Wi-Fi 直连）</span>
+                    <a id="wxMobileUrl" class="kv-v primary" href="#" target="_blank" rel="noopener" style="word-break:break-all;text-decoration:none">--</a>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-k">微信小程序专用 JSON 接口（wx.request）</span>
+                    <span id="wxMpApiUrl" class="kv-v" style="word-break:break-all;font-size:12px">--</span>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-k">配套微信小程序工程源码目录（可直接导入微信开发者工具）</span>
+                    <span id="wxMpDir" class="kv-v muted" style="word-break:break-all">--</span>
+                  </div>
+                  <div class="field" style="margin-top:4px">
+                    <span>可选：小程序接口访问密钥（API Key，留空则局域网免密直连）</span>
+                    <div class="btn-group">
+                      <input id="wxMpApiKey" type="text" class="input" style="flex:1" placeholder="可选：如 khorgos2026" />
+                      <button type="button" id="btnSaveMpKey" class="btn btn-outline btn-sm">保存密钥</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">常用口岸官方微信小程序导航</h2>
+                  <p class="card-desc">在手机微信顶部“搜一搜”输入下方名称即可直达海关、单一窗口与铁路官方小程序</p>
+                </div>
+              </div>
+              <div id="wxOfficialMpList" class="notes-stack"></div>
+            </div>
+          </div>
+
+          <!-- Middle Row: WeChat Official Account Push Config & Live Dispatch -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">微信公众号 / 微信消息实时推送配置</h2>
+                <p class="card-desc">配置任意一种通道后，即可一键把今日汇总简报发到手机微信，并自动推送放号/极端天气/异动预警</p>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="btnWxTestPush" class="btn btn-outline btn-sm">发送测试微信消息</button>
+                <button type="button" id="btnWxPushBrief" class="btn btn-primary btn-sm">一键推送今日简报到微信</button>
+              </div>
+            </div>
+            <form id="wxPushForm" class="form-stack">
+              <label class="check-item">
+                <input id="wxPushEnabled" type="checkbox" />
+                <span><strong>开启异常预警自动同步推送至微信</strong>（触发霍尔果斯放号、极端天气、大宗商品异动或重点新闻时自动发消息）</span>
+              </label>
+
+              <div class="wx-channel-grid">
+                <div class="wx-channel-box">
+                  <div class="wx-ch-title">方式一：零门槛微信公众号推送（个人/小团队推荐，30秒接入）</div>
+                  <div class="form-stack">
+                    <label class="field">
+                      <span>PushPlus 公众号 Token（微信搜 PushPlus 公众号获取）</span>
+                      <input id="wxPushplusToken" type="text" class="input" placeholder="粘贴 PushPlus Token" />
+                    </label>
+                    <div class="form-two">
+                      <label class="field">
+                        <span>WxPusher AppToken</span>
+                        <input id="wxWxpToken" type="text" class="input" placeholder="AT_xxxx" />
+                      </label>
+                      <label class="field">
+                        <span>WxPusher 接收 UID（多个逗号分隔）</span>
+                        <input id="wxWxpUid" type="text" class="input" placeholder="UID_xxxx" />
+                      </label>
+                    </div>
+                    <div class="form-two">
+                      <label class="field">
+                        <span>Server酱 Turbo SendKey</span>
+                        <input id="wxServerchanKey" type="text" class="input" placeholder="SCTxxxx" />
+                      </label>
+                      <label class="field">
+                        <span>企业微信群机器人 Webhook URL</span>
+                        <input id="wxWecomWebhook" type="text" class="input" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wx-channel-box">
+                  <div class="wx-ch-title">方式二：微信公众平台官方服务号 / 测试号模板消息 API（企业开发者）</div>
+                  <div class="form-stack">
+                    <div class="form-two">
+                      <label class="field">
+                        <span>公众号 AppID</span>
+                        <input id="wxMpAppid" type="text" class="input" placeholder="wx..." />
+                      </label>
+                      <label class="field">
+                        <span>公众号 AppSecret</span>
+                        <input id="wxMpSecret" type="password" class="input" placeholder="输入 AppSecret" />
+                      </label>
+                    </div>
+                    <div class="form-two">
+                      <label class="field">
+                        <span>模板消息 ID (Template ID)</span>
+                        <input id="wxMpTemplateId" type="text" class="input" placeholder="模板 ID" />
+                      </label>
+                      <label class="field">
+                        <span>接收者 OpenID</span>
+                        <input id="wxMpOpenid" type="text" class="input" placeholder="oX..." />
+                      </label>
+                    </div>
+                    <div style="font-size:11.5px;color:var(--text-muted)">
+                      支持微信公众平台认证服务号及免费公众平台测试号（含 first / keyword1–3 / remark 标准模板字段）。
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <button type="submit" class="btn btn-primary">保存微信公众号推送配置</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Bottom Row: WeChat Official Account Article Importer & Watched Accounts -->
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">微信公众号文章一键抓取 &amp; 重点号监测</h2>
+                  <p class="card-desc">在微信里看到霍尔果斯放假、通关调整或班列公告？复制链接粘进来即可抓取归档</p>
+                </div>
+              </div>
+              <form id="wxArticleImportForm" class="form-stack" style="margin-bottom:14px">
+                <label class="field">
+                  <span>粘贴微信公众号文章链接（mp.weixin.qq.com/s/...）</span>
+                  <div class="btn-group">
+                    <input id="wxArticleUrl" type="url" class="input" style="flex:1" placeholder="https://mp.weixin.qq.com/s/..." required />
+                    <button type="submit" class="btn btn-primary btn-sm">抓取入库</button>
+                  </div>
+                </label>
+              </form>
+
+              <form id="wxWatchedForm" class="form-stack">
+                <label class="field">
+                  <span>重点监测的霍尔果斯微信公众号（逗号或换行分隔）</span>
+                  <textarea id="wxWatchedAccounts" class="input textarea" rows="3"></textarea>
+                </label>
+                <div class="btn-group">
+                  <button type="submit" class="btn btn-outline btn-sm">保存监测名单</button>
+                  <button type="button" id="btnWxRefreshWatched" class="btn btn-outline btn-sm">立即检索公众号公开动态</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">已归档的微信公众号文章与公开动态</h2>
+                  <p class="card-desc">自动保存于本地数据库，并同步展示在手机微信移动看板中</p>
+                </div>
+              </div>
+              <div id="wxArticlesList" class="notes-stack"></div>
             </div>
           </div>
         </section>

@@ -143,6 +143,7 @@ function updatePageTitle() {
     news: "pageNews",
     alerts: "pageAlerts",
     notes: "pageNotes",
+    wechat: "pageWechat",
     settings: "pageSettings",
   };
   const pair = t(map[state.activeTab] || "pageOverview");
@@ -162,6 +163,7 @@ function switchTab(tabName) {
   });
   updatePageTitle();
   if (tabName === "news") loadFilteredNews();
+  if (tabName === "wechat") loadWechatStatus();
 }
 window.switchTab = switchTab;
 
@@ -199,6 +201,12 @@ async function loadOverview() {
     if (data.edition) {
       state.editionCode = data.edition.code || "cn";
       const sel = $("langSelect");
+      const wxNav = $("navWechatBtn");
+      if (state.editionCode === "cn") {
+        if (wxNav) wxNav.classList.remove("hidden");
+      } else {
+        if (wxNav) wxNav.classList.add("hidden");
+      }
       if (state.editionCode === "global") {
         sel.classList.remove("hidden");
         if (firstBoot) {
@@ -250,6 +258,7 @@ function renderAll(ov) {
   renderOverviewNews(ov.news || []);
   renderNotes(ov.notes || []);
   renderSettings(ov.settings || {});
+  renderWechatSettings(ov.settings || {}, ov.wechat_articles || []);
   renderFeedHealth(ov);
 
   const newsCount = (ov.news_counts && ov.news_counts.all) || (ov.news || []).length;
@@ -1244,6 +1253,165 @@ function renderSettings(s) {
   $("setCustomRss").value = (s.custom_rss_urls || []).join("\n");
 }
 
+// ---------- WeChat Official Account & Mini Program Panel (CN Edition) ----------
+function renderWechatSettings(s, articles) {
+  if (state.editionCode !== "cn") return;
+  $("wxPushEnabled").checked = Boolean(s.wechat_push_enabled);
+  $("wxPushplusToken").value = s.wechat_pushplus_token || "";
+  $("wxWxpToken").value = s.wechat_wxpusher_token || "";
+  $("wxWxpUid").value = s.wechat_wxpusher_uid || "";
+  $("wxServerchanKey").value = s.wechat_serverchan_key || "";
+  $("wxWecomWebhook").value = s.wechat_wecom_webhook || "";
+  $("wxMpAppid").value = s.wechat_mp_appid || "";
+  $("wxMpSecret").value = s.wechat_mp_appsecret || "";
+  $("wxMpTemplateId").value = s.wechat_mp_template_id || "";
+  $("wxMpOpenid").value = s.wechat_mp_openid || "";
+  $("wxWatchedAccounts").value = (s.wechat_watched_accounts || []).join(", ");
+  $("wxMpApiKey").value = s.miniprogram_api_key || "";
+  renderWechatArticles(articles || []);
+}
+
+function renderWechatArticles(items) {
+  const box = $("wxArticlesList");
+  if (!box) return;
+  if (!items.length) {
+    box.innerHTML = '<div class="empty-box">暂无已归档的微信公众号文章，可在左侧粘贴链接抓取或点击“立即检索”</div>';
+    return;
+  }
+  box.innerHTML = items
+    .map(
+      (a) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <span class="status-pill tag-low">${escapeHtml(a.account_name)}</span>
+            <span style="margin-left:6px">${escapeHtml((a.published_at || "").slice(0, 16))}</span>
+          </div>
+          <button class="link-btn" style="color:var(--red)" onclick="deleteWxArticle(${a.id})">删除</button>
+        </div>
+        <a href="${escapeHtml(a.url)}" target="_blank" rel="noopener" style="display:block;font-weight:700;color:var(--text);text-decoration:none;margin-top:4px">${escapeHtml(a.title)} ↗</a>
+        ${a.summary ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">${escapeHtml(a.summary)}</div>` : ""}
+      </div>`
+    )
+    .join("");
+}
+
+async function loadWechatStatus() {
+  if (state.editionCode !== "cn") return;
+  try {
+    const d = await fetchJSON("/api/wechat/status");
+    $("wxMobileQr").src = d.mobile_qr;
+    $("wxMobileUrl").textContent = d.mobile_url;
+    $("wxMobileUrl").href = d.mobile_url;
+    $("wxMpApiUrl").textContent = d.miniprogram_api_url;
+    $("wxMpDir").textContent = d.miniprogram_project_dir;
+    $("wxOfficialMpList").innerHTML = (d.official_miniprograms || [])
+      .map(
+        (m) => `
+        <div class="note-item">
+          <div class="note-top">
+            <strong style="color:var(--text);font-size:13.5px">${escapeHtml(m.name)}</strong>
+            <span class="status-pill pill-blue">微信搜一搜：${escapeHtml(m.search_kw)}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">${escapeHtml(m.org)} · ${escapeHtml(m.use)}</div>
+        </div>`
+      )
+      .join("");
+    renderWechatArticles(d.articles || []);
+  } catch (err) {
+    console.error("Failed to load wechat status:", err);
+  }
+}
+
+$("btnSaveMpKey").addEventListener("click", async () => {
+  await fetchJSON("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ miniprogram_api_key: $("wxMpApiKey").value.trim() }),
+  });
+  showToast("已保存密钥", "微信小程序 API 访问密钥已更新");
+});
+
+$("wxPushForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await fetchJSON("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      wechat_push_enabled: $("wxPushEnabled").checked,
+      wechat_pushplus_token: $("wxPushplusToken").value.trim(),
+      wechat_wxpusher_token: $("wxWxpToken").value.trim(),
+      wechat_wxpusher_uid: $("wxWxpUid").value.trim(),
+      wechat_serverchan_key: $("wxServerchanKey").value.trim(),
+      wechat_wecom_webhook: $("wxWecomWebhook").value.trim(),
+      wechat_mp_appid: $("wxMpAppid").value.trim(),
+      wechat_mp_appsecret: $("wxMpSecret").value.trim(),
+      wechat_mp_template_id: $("wxMpTemplateId").value.trim(),
+      wechat_mp_openid: $("wxMpOpenid").value.trim(),
+    }),
+  });
+  showToast("已保存微信推送配置", "现在可点击右上角发送测试消息验证连通性");
+});
+
+async function triggerWxPush(mode) {
+  const res = await fetchJSON("/api/wechat/push", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode }),
+  });
+  if (res.ok) {
+    const okChs = (res.results || []).filter((x) => x.ok).map((x) => x.channel).join("、");
+    showToast("微信推送成功", `已成功送达：${okChs}`);
+  } else {
+    showToast("推送未完成", res.message || (res.results || []).map((x) => `${x.channel}:${x.detail}`).join("；"), "high");
+  }
+}
+$("btnWxTestPush").addEventListener("click", () => triggerWxPush("test"));
+$("btnWxPushBrief").addEventListener("click", () => triggerWxPush("brief"));
+
+$("wxArticleImportForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = $("wxArticleUrl").value.trim();
+  if (!url) return;
+  try {
+    const res = await fetchJSON("/api/wechat/articles/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+    if (res.ok) {
+      $("wxArticleUrl").value = "";
+      showToast("抓取成功", `已归档【${res.article.account_name}】${res.article.title}`);
+      loadWechatStatus();
+    }
+  } catch (err) {
+    showToast("抓取失败", "请确认链接为公开的微信公众号文章链接（mp.weixin.qq.com/s/...）", "high");
+  }
+});
+
+$("wxWatchedForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const list = $("wxWatchedAccounts").value.split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean);
+  await fetchJSON("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ wechat_watched_accounts: list }),
+  });
+  showToast("已更新监测名单", `当前共监测 ${list.length} 个霍尔果斯重点微信公众号`);
+});
+
+$("btnWxRefreshWatched").addEventListener("click", async () => {
+  showToast("开始检索", "正在抓取重点微信公众号最新公开动态...");
+  const res = await fetchJSON("/api/wechat/articles/refresh", { method: "POST" });
+  showToast("检索完成", `已同步 ${res.count || 0} 条公众号公开动态`);
+  renderWechatArticles(res.articles || []);
+});
+
+window.deleteWxArticle = async (id) => {
+  await fetchJSON(`/api/wechat/articles/${id}`, { method: "DELETE" });
+  loadWechatStatus();
+};
+
 function renderFeedHealth(ov) {
   const list = $("feedHealthList");
   const rows = [
@@ -1374,8 +1542,9 @@ function connectSSE() {
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated") {
         loadOverview();
+        if (state.activeTab === "wechat") loadWechatStatus();
       }
     } catch (err) {
       console.error("SSE parse error:", err);

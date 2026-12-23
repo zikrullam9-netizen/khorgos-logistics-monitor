@@ -56,14 +56,16 @@ class DesktopController:
         self.notifier.set_tray_fallback(self._tray_balloon_fallback)
 
     def _start_server(self) -> None:
-        config = uvicorn.Config(
+        # In China Domestic Edition, bind 0.0.0.0 so phone WeChat & Mini Program on same LAN can scan & connect
+        bind_host = "0.0.0.0" if config.EDITION == "cn" else self.host
+        config_uv = uvicorn.Config(
             self.fastapi_app,
-            host=self.host,
+            host=bind_host,
             port=self.port,
             log_level="warning",
             access_log=False,
         )
-        self._uvicorn_server = uvicorn.Server(config)
+        self._uvicorn_server = uvicorn.Server(config_uv)
         self._server_thread = threading.Thread(
             target=self._uvicorn_server.run,
             name="KhorgosHTTPServer",
