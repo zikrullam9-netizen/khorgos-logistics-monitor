@@ -260,7 +260,15 @@ async function fetchJSON(url, opts = {}) {
     showToast("权限不足", msg, "high");
     throw new Error(msg);
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    try {
+      const ed = await res.clone().json();
+      if (ed && ed.error) errMsg = ed.error;
+      else if (ed && ed.detail) errMsg = typeof ed.detail === "string" ? ed.detail : JSON.stringify(ed.detail);
+    } catch (_) {}
+    throw new Error(errMsg);
+  }
   return res.json();
 }
 

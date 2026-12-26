@@ -1263,8 +1263,8 @@ class Database:
         phone: str = "",
     ) -> dict[str, Any]:
         uname = username.strip().lower()
-        if not uname or len(uname) < 2:
-            raise ValueError("登录账号至少 2 个字符")
+        if not uname:
+            raise ValueError("登录账号不能为空")
         if len(password or "") < 4:
             raise ValueError("密码至少 4 位字符")
         role_clean = role if role in ("admin", "operator", "viewer") else "operator"
