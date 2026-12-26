@@ -294,6 +294,10 @@ class MonitorEngine:
             self._bootstrapped = True
             self.last_refresh_at = now_bjt_iso()
             self._notify_badge()
+            try:
+                self.db.create_daily_hot_backup(keep=7)
+            except Exception:
+                pass
 
             summary = {
                 "refreshed_at": self.last_refresh_at,
@@ -936,16 +940,18 @@ class MonitorEngine:
             )
             # 10. Active Orders & Truck/Rail Pipeline
             from .analytics import ORDER_STAGES
+            pay_lbl = {"unpaid": "未收款", "partial": "已收定金", "paid": "已结清"}
             write_csv(
                 zf,
                 "10_在途发运与车队排号台账.csv",
-                ["更新时间", "车牌/箱号", "运输方式", "客户名称", "货物品名", "目的地", "排号日期", "预计到达(ETA)", "当前进度节点", "运费报价(元)", "成本支出(元)", "预估毛利(元)", "负责员工", "备注"],
+                ["更新时间", "追踪码", "车牌/箱号", "运输方式", "客户名称", "货物品名", "目的地", "排号日期", "预计到达(ETA)", "当前进度节点", "运费报价(元)", "成本支出(元)", "预估毛利(元)", "回款状态", "负责员工", "备注"],
                 [
                     [
-                        o["updated_at"], o["ref_no"], o["mode"], o["client_name"], o["cargo_desc"],
+                        o["updated_at"], o.get("track_code", ""), o["ref_no"], o["mode"], o["client_name"], o["cargo_desc"],
                         o["destination"], o["slot_date"], o["eta"],
                         ORDER_STAGES[o["stage_idx"]] if 0 <= o["stage_idx"] < len(ORDER_STAGES) else str(o["stage_idx"]),
                         o["freight_cny"], o.get("cost_cny", 0), round(float(o["freight_cny"] or 0) - float(o.get("cost_cny") or 0), 2),
+                        pay_lbl.get(o.get("payment_status", "unpaid"), "未收款"),
                         o.get("owner_name", ""), o["note"],
                     ]
                     for o in self.db.list_orders()

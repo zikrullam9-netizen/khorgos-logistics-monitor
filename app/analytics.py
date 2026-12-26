@@ -1296,3 +1296,381 @@ def build_quote_document_html(overview: dict[str, Any], payload: dict[str, Any],
   </div>
 </body>
 </html>"""
+
+
+# =============================================================================
+# 11. 公开客户自助查单追踪页 /track/{code} (中俄英三语 · 零敏感财务泄露) (v3.0.0)
+# =============================================================================
+def build_public_tracking_html(overview: dict[str, Any], order: dict[str, Any] | None, query_code: str = "") -> str:
+    """Render a clean FedEx/DHL-style public shipment tracking page branded with company info."""
+    import html as _html
+
+    esc = _html.escape
+    ent = overview.get("enterprise") or {}
+    company = esc(ent.get("company_name") or "霍尔果斯丝路国际物流监测中心")
+    contact = esc(ent.get("company_contact") or "霍尔果斯跨境公铁联运实时追踪服务")
+    p_q = (overview.get("queue") or {}).get("primary") or {}
+    w0 = ((overview.get("weather") or {}).get("nodes") or [{}])[0] or {}
+    kh_weather = f"{w0.get('temp_c', '--')}°C {w0.get('weather_desc', '')}"
+    kh_cong = p_q.get("congestion_index", "--")
+    kh_stat = p_q.get("status_label", "监测中")
+
+    stages_tri = [
+        ("1. 待排号 / 备货", "Ожидание очереди / Ready"),
+        ("2. 已约排号 / 订舱", "Очередь / Букинг подтвержден"),
+        ("3. 中方海关放行", "Выпуск таможней КНР / CN Cleared"),
+        ("4. 哈方清关 / 换装", "Таможня РК / Перегруз Алтынколь"),
+        ("5. 境外干线在途", "В пути за рубежом / In Transit"),
+        ("6. 已签收交付", "Доставлено / Delivered"),
+    ]
+
+    if not order:
+        body_html = f"""
+        <div class="card" style="text-align:center;padding:38px 20px;">
+          <div style="font-size:34px;margin-bottom:10px;">🔎</div>
+          <h2 style="font-size:18px;color:#0f2b5b;">未找到追踪单号：{esc(query_code)}</h2>
+          <p style="color:#64748b;font-size:13px;margin-top:8px;">请核对追踪码（如 KH-8A3F29）或车牌号/集装箱号是否准确，也可直接联系承运方客服查询。<br/>Track code not found. Please check your tracking ID or container/plate number.</p>
+        </div>"""
+    else:
+        idx = max(0, min(5, int(order.get("stage_idx") or 0)))
+        steps_html = ""
+        for si, (zh_s, ru_s) in enumerate(stages_tri):
+            cls = "done" if si < idx else ("current" if si == idx else "todo")
+            dot = "✓" if si < idx else ("●" if si == idx else str(si + 1))
+            steps_html += f"""
+            <div class="step {cls}">
+              <div class="s-dot">{dot}</div>
+              <div class="s-body">
+                <div class="s-zh">{esc(zh_s)}</div>
+                <div class="s-ru">{esc(ru_s)}</div>
+              </div>
+            </div>"""
+        pct = int(((idx + 1) / 6.0) * 100)
+        body_html = f"""
+        <div class="card">
+          <div class="top-row">
+            <div>
+              <div class="code-badge">TRACKING NO. {esc(order.get('track_code') or query_code)}</div>
+              <h2 class="ref-title">{esc(order.get('ref_no') or '')}</h2>
+              <div class="route-line">中国霍尔果斯口岸 ➔ <strong>{esc(order.get('destination') or '阿拉木图')}</strong> · {esc(order.get('mode') or '公路整车')}</div>
+            </div>
+            <div class="status-box {'done' if idx >= 5 else ''}">
+              <div class="sb-lbl">当前最新状态 / Current Status</div>
+              <div class="sb-val">{esc(stages_tri[idx][0].split('. ', 1)[1])}</div>
+              <div class="sb-sub">{esc(stages_tri[idx][1])}</div>
+            </div>
+          </div>
+
+          <div class="prog-wrap">
+            <div class="prog-track"><div class="prog-fill" style="width:{pct}%"></div></div>
+            <div class="prog-meta">
+              <span>全程进度 {pct}%</span>
+              <span>预计到达 ETA：<b>{esc(order.get('eta') or '按口岸放行更新')}</b></span>
+              <span>更新时间：{esc((order.get('updated_at') or '')[:16])} BJT</span>
+            </div>
+          </div>
+
+          <div class="timeline">{steps_html}</div>
+
+          <div class="info-grid">
+            <div class="info-cell"><span>收货方 / 货物品名 (Consignee / Cargo)</span><strong>{esc(order.get('client_name') or order.get('cargo_desc') or '跨境托运货物')}</strong></div>
+            <div class="info-cell"><span>霍尔果斯口岸实时路况 (Port Status)</span><strong>排号拥堵 {esc(str(kh_cong))}/100 ({esc(str(kh_stat))}) · {esc(kh_weather)}</strong></div>
+          </div>
+          {f'<div class="remark-box"><strong>调度说明 / Remarks：</strong>{esc(order.get("note"))}</div>' if order.get("note") else ''}
+        </div>"""
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>跨境货物实时追踪 · {esc(query_code)} - {company}</title>
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: #f2f5fa; color: #0f172a; min-height: 100vh; padding-bottom: 40px; }}
+  .hero {{ background: linear-gradient(135deg, #0f2b5b 0%, #165dff 100%); color: #fff; padding: 26px 18px 44px; }}
+  .hero-in {{ max-width: 820px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }}
+  .brand {{ font-size: 19px; font-weight: 800; }}
+  .brand-sub {{ font-size: 12px; opacity: 0.85; margin-top: 3px; }}
+  .search-bar {{ display: flex; gap: 6px; }}
+  .search-bar input {{ padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.16); color: #fff; font-size: 13px; width: 200px; outline: none; }}
+  .search-bar input::placeholder {{ color: rgba(255,255,255,0.75); }}
+  .search-bar button {{ padding: 8px 14px; border-radius: 8px; border: none; background: #fff; color: #0f2b5b; font-weight: 800; cursor: pointer; font-size: 12.5px; }}
+  .wrap {{ max-width: 820px; margin: -24px auto 0; padding: 0 14px; }}
+  .card {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 22px; box-shadow: 0 10px 30px rgba(15,43,91,0.08); }}
+  .top-row {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }}
+  .code-badge {{ display: inline-block; background: #edf3ff; color: #165dff; font-weight: 800; font-size: 11.5px; padding: 3px 9px; border-radius: 6px; letter-spacing: 0.5px; }}
+  .ref-title {{ font-size: 24px; font-weight: 800; color: #0f2b5b; margin-top: 6px; }}
+  .route-line {{ font-size: 13.5px; color: #475569; margin-top: 4px; }}
+  .status-box {{ background: #edf3ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 10px 14px; min-width: 220px; }}
+  .status-box.done {{ background: #ecfdf5; border-color: #bbf7d0; }}
+  .sb-lbl {{ font-size: 10.5px; color: #64748b; font-weight: 700; }}
+  .sb-val {{ font-size: 17px; font-weight: 800; color: #165dff; margin-top: 2px; }}
+  .status-box.done .sb-val {{ color: #0f8a5f; }}
+  .sb-sub {{ font-size: 11px; color: #475569; margin-top: 2px; }}
+  .prog-wrap {{ margin-bottom: 20px; }}
+  .prog-track {{ height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }}
+  .prog-fill {{ height: 100%; background: linear-gradient(90deg, #165dff, #0f8a5f); border-radius: 99px; }}
+  .prog-meta {{ display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 12px; color: #64748b; margin-top: 7px; }}
+  .timeline {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }}
+  .step {{ border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; background: #f8fafc; }}
+  .step.done {{ background: #ecfdf5; border-color: #bbf7d0; }}
+  .step.current {{ background: #edf3ff; border-color: #165dff; box-shadow: 0 0 0 2px rgba(22,93,255,0.12); }}
+  .s-dot {{ width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; flex-shrink: 0; background: #e2e8f0; color: #64748b; }}
+  .step.done .s-dot {{ background: #0f8a5f; color: #fff; }}
+  .step.current .s-dot {{ background: #165dff; color: #fff; }}
+  .s-zh {{ font-size: 12.5px; font-weight: 800; color: #0f172a; }}
+  .s-ru {{ font-size: 10.5px; color: #64748b; margin-top: 2px; }}
+  .info-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }}
+  .info-cell {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }}
+  .info-cell span {{ display: block; font-size: 11px; color: #64748b; }}
+  .info-cell strong {{ font-size: 13px; color: #0f172a; margin-top: 3px; display: block; }}
+  .remark-box {{ margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; font-size: 12.5px; color: #92400e; }}
+  .foot {{ text-align: center; font-size: 12px; color: #64748b; margin-top: 18px; }}
+  @media (max-width: 680px) {{ .timeline {{ grid-template-columns: 1fr 1fr; }} .info-grid {{ grid-template-columns: 1fr; }} }}
+</style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-in">
+      <div>
+        <div class="brand">{company}</div>
+        <div class="brand-sub">中哈跨境物流实时追踪 / Отслеживание груза / Live Shipment Tracking</div>
+      </div>
+      <form class="search-bar" onsubmit="event.preventDefault(); const v=document.getElementById('tkInp').value.trim(); if(v) location.href='/track/'+encodeURIComponent(v);">
+        <input id="tkInp" value="{esc(query_code)}" placeholder="输入追踪码 / 车牌 / 箱号" />
+        <button type="submit">查询</button>
+      </form>
+    </div>
+  </header>
+  <main class="wrap">
+    {body_html}
+    <div class="foot">{company} · {contact}</div>
+  </main>
+</body>
+</html>"""
+
+
+# =============================================================================
+# 12. A4 正式装箱单 (Packing List) & 客户月度应收对账单生成器 (v3.0.0)
+# =============================================================================
+def build_packing_list_html(overview: dict[str, Any], payload: dict[str, Any], quote_no: str = "") -> str:
+    """Render a print-ready A4 Trilingual Packing List (Zero prices, ready for customs & warehouse)."""
+    import html as _html
+
+    esc = _html.escape
+    now_dt = datetime.now(BJT)
+    pl_no = (quote_no or f"KHPL-{now_dt.strftime('%Y%m%d')}").replace("KHQ-", "KHPL-")
+    ent = overview.get("enterprise") or {}
+    seller = esc(str(payload.get("seller") or ent.get("company_name") or "霍尔果斯丝路国际物流有限公司"))
+    buyer = esc(str(payload.get("buyer") or "ALMATY SILKWAY TRADE LLP"))
+    mode = esc(str(payload.get("mode") or "公路整车 (霍尔果斯-努尔饶尔)"))
+    route = esc(str(payload.get("route") or "中国霍尔果斯口岸 ➔ 哈萨克斯坦阿拉木图"))
+    items = payload.get("items") or []
+
+    rows_html = ""
+    tot_qty = 0.0
+    tot_gw = 0.0
+    tot_nw = 0.0
+    for idx, it in enumerate(items, 1):
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        qty = max(0.0, float(it.get("qty") or 1))
+        gw = max(0.0, float(it.get("weight_kg") or 0))
+        nw = round(gw * 0.94, 1)
+        tot_qty += qty
+        tot_gw += gw
+        tot_nw += nw
+        rows_html += (
+            f"<tr><td class='c'>{idx}</td>"
+            f"<td><b>{esc(name)}</b></td>"
+            f"<td class='c mono'>{esc(str(it.get('hs_code') or '--'))}</td>"
+            f"<td class='c'>N/M</td>"
+            f"<td class='r'>{qty:g} {esc(str(it.get('unit') or '件'))}</td>"
+            f"<td class='r'>{nw:,.1f} kg</td>"
+            f"<td class='r'><b>{gw:,.1f} kg</b></td></tr>"
+        )
+    if not rows_html:
+        rows_html = "<tr><td colspan='7' class='c' style='padding:18px;color:#64748b;'>暂无明细行</td></tr>"
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>{esc(pl_no)} - 装箱单 PACKING LIST</title>
+<style>
+  @page {{ size: A4; margin: 14mm; }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ font-family: "PingFang SC", "Microsoft YaHei", sans-serif; color: #111827; background: #edf1f7; font-size: 12.5px; line-height: 1.55; }}
+  .toolbar {{ position: sticky; top: 0; background: #0f2b5b; color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; }}
+  .toolbar button {{ background: #165dff; color: #fff; border: none; padding: 8px 16px; border-radius: 7px; font-weight: 700; cursor: pointer; }}
+  .sheet {{ max-width: 210mm; min-height: 270mm; margin: 18px auto 30px; background: #fff; padding: 16mm; box-shadow: 0 8px 30px rgba(15,43,91,0.12); }}
+  .head {{ display: flex; justify-content: space-between; border-bottom: 3px solid #0f2b5b; padding-bottom: 12px; margin-bottom: 14px; }}
+  .title {{ font-size: 22px; font-weight: 800; color: #0f2b5b; }}
+  .sub {{ font-size: 11px; color: #475569; font-weight: 700; letter-spacing: 0.6px; }}
+  .grid2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }}
+  .box {{ border: 1px solid #d7e0ec; border-radius: 6px; padding: 10px 12px; background: #f8fafd; }}
+  .lbl {{ font-size: 10.5px; color: #64748b; font-weight: 700; margin-bottom: 3px; }}
+  table {{ width: 100%; border-collapse: collapse; margin-bottom: 16px; }}
+  th {{ background: #0f2b5b; color: #fff; font-size: 11.5px; padding: 8px 7px; border: 1px solid #0f2b5b; text-align: left; }}
+  td {{ padding: 8px 7px; border: 1px solid #dce3ee; }}
+  .c {{ text-align: center; }} .r {{ text-align: right; white-space: nowrap; }} .mono {{ font-family: Consolas, monospace; }}
+  tfoot td {{ background: #edf3ff; font-weight: 800; color: #0f2b5b; }}
+  .sigs {{ display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 32px; }}
+  .sig {{ border-top: 1px dashed #94a3b8; padding-top: 8px; font-size: 11.5px; color: #475569; }}
+  @media print {{ body {{ background: #fff; }} .toolbar {{ display: none !important; }} .sheet {{ margin: 0; box-shadow: none; padding: 0; max-width: none; }} }}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <span>📦 A4 正式装箱单预览（单号：{esc(pl_no)}，不含价格可直接交报关/仓库/司机）</span>
+    <button onclick="window.print()">🖨️ 打印 / 另存为 PDF</button>
+  </div>
+  <div class="sheet">
+    <div class="head">
+      <div>
+        <div class="title">装箱单 / PACKING LIST</div>
+        <div class="sub">УПАКОВОЧНЫЙ ЛИСТ · CROSS-BORDER CUSTOMS HANDOVER</div>
+      </div>
+      <div style="text-align:right;font-size:12px;">
+        <div>单号 No.：<b>{esc(pl_no)}</b></div>
+        <div>日期 Date：{now_dt.strftime('%Y-%m-%d')}</div>
+        <div>运输方式：{mode}</div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="box"><div class="lbl">发货人 / SHIPPER (Отправитель)</div><div style="font-weight:800;">{seller}</div></div>
+      <div class="box"><div class="lbl">收货人 / CONSIGNEE (Получатель)</div><div style="font-weight:800;">{buyer}</div></div>
+    </div>
+    <div style="margin-bottom:12px;font-size:12px;color:#334155;"><b>路线 Route：</b>{route}</div>
+    <table>
+      <thead>
+        <tr>
+          <th class="c" style="width:36px;">#</th>
+          <th>品名与规格 / Description</th>
+          <th class="c" style="width:92px;">HS 编码</th>
+          <th class="c" style="width:68px;">唛头 Marks</th>
+          <th class="r" style="width:90px;">数量 / Qty</th>
+          <th class="r" style="width:96px;">净重 / N.W.</th>
+          <th class="r" style="width:96px;">毛重 / G.W.</th>
+        </tr>
+      </thead>
+      <tbody>{rows_html}</tbody>
+      <tfoot>
+        <tr>
+          <td colspan="4" class="r">合计 TOTAL / ИТОГО：</td>
+          <td class="r">{tot_qty:g} 件</td>
+          <td class="r">{tot_nw:,.1f} kg</td>
+          <td class="r">{tot_gw:,.1f} kg</td>
+        </tr>
+      </tfoot>
+    </table>
+    <div class="sigs">
+      <div class="sig">发货人 / 仓库签章 (Shipper / Warehouse)<br/><br/>日期 Date：________________</div>
+      <div class="sig">承运司机 / 接货签收 (Driver / Receiver)<br/><br/>车牌/箱号：________________</div>
+    </div>
+  </div>
+</body>
+</html>"""
+
+
+def build_client_statement_html(overview: dict[str, Any], orders: list[dict[str, Any]], client_filter: str = "") -> str:
+    """Render a print-ready A4 Enterprise Monthly Billing & Receivables Statement."""
+    import html as _html
+
+    esc = _html.escape
+    now_dt = datetime.now(BJT)
+    ent = overview.get("enterprise") or {}
+    company = esc(ent.get("company_name") or "霍尔果斯丝路国际物流有限公司")
+    bank = esc(ent.get("company_bank_info") or "请联系我司财务核对对公收款账户")
+    contact = esc(ent.get("company_contact") or "")
+    flt = (client_filter or "").strip()
+    rows = [o for o in orders if not flt or flt.lower() in (o.get("client_name") or "").lower()]
+
+    pay_map = {"unpaid": ("未收款", "#d92d20"), "partial": ("已收定金", "#d97706"), "paid": ("已结清", "#0f8a5f")}
+    tot_rev = 0.0
+    tot_paid = 0.0
+    tot_unpaid = 0.0
+    tr_html = ""
+    for i, o in enumerate(rows, 1):
+        rev = float(o.get("freight_cny") or 0)
+        pst = o.get("payment_status") or "unpaid"
+        plbl, pcol = pay_map.get(pst, ("未收款", "#d92d20"))
+        tot_rev += rev
+        if pst == "paid":
+            tot_paid += rev
+        else:
+            tot_unpaid += rev
+        st_lbl = ORDER_STAGES[o["stage_idx"]] if 0 <= int(o.get("stage_idx") or 0) < len(ORDER_STAGES) else "--"
+        tr_html += (
+            f"<tr><td class='c'>{i}</td>"
+            f"<td class='mono'>{esc(o.get('track_code') or '')}</td>"
+            f"<td><b>{esc(o.get('ref_no') or '')}</b><div style='font-size:10.5px;color:#64748b;'>{esc(o.get('mode') or '')}</div></td>"
+            f"<td>{esc(o.get('client_name') or '--')}</td>"
+            f"<td>霍尔果斯 ➔ {esc(o.get('destination') or '')}</td>"
+            f"<td>{esc(st_lbl)}</td>"
+            f"<td class='r'><b>¥ {rev:,.2f}</b></td>"
+            f"<td class='c' style='color:{pcol};font-weight:700;'>{plbl}</td></tr>"
+        )
+    if not tr_html:
+        tr_html = "<tr><td colspan='8' class='c' style='padding:20px;color:#64748b;'>暂无符合条件的发运对账记录</td></tr>"
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>运费对账单 - {company}</title>
+<style>
+  @page {{ size: A4; margin: 14mm; }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ font-family: "PingFang SC", "Microsoft YaHei", sans-serif; color: #111827; background: #edf1f7; font-size: 12px; line-height: 1.5; }}
+  .toolbar {{ position: sticky; top: 0; background: #0f2b5b; color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; }}
+  .toolbar button {{ background: #165dff; color: #fff; border: none; padding: 8px 16px; border-radius: 7px; font-weight: 700; cursor: pointer; }}
+  .sheet {{ max-width: 210mm; min-height: 270mm; margin: 18px auto 30px; background: #fff; padding: 15mm; box-shadow: 0 8px 30px rgba(15,43,91,0.12); }}
+  .head {{ display: flex; justify-content: space-between; border-bottom: 3px solid #0f2b5b; padding-bottom: 10px; margin-bottom: 14px; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }}
+  .kpi {{ border: 1px solid #d7e0ec; border-radius: 8px; padding: 10px 12px; background: #f8fafd; }}
+  .kpi span {{ display: block; font-size: 11px; color: #64748b; }}
+  .kpi strong {{ font-size: 18px; color: #0f2b5b; }}
+  table {{ width: 100%; border-collapse: collapse; margin-bottom: 16px; }}
+  th {{ background: #0f2b5b; color: #fff; padding: 7px 6px; border: 1px solid #0f2b5b; font-size: 11px; text-align: left; }}
+  td {{ padding: 7px 6px; border: 1px solid #dce3ee; }}
+  .c {{ text-align: center; }} .r {{ text-align: right; white-space: nowrap; }} .mono {{ font-family: Consolas, monospace; font-size: 11px; }}
+  .bank {{ border: 1px solid #bfdbfe; background: #edf3ff; border-radius: 8px; padding: 10px 12px; color: #1e3a8a; font-size: 12px; }}
+  @media print {{ body {{ background: #fff; }} .toolbar {{ display: none !important; }} .sheet {{ margin: 0; box-shadow: none; padding: 0; max-width: none; }} }}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <span>🧾 A4 跨境物流运费月度对账单（共 {len(rows)} 票{f' · 客户：{esc(flt)}' if flt else ''}）</span>
+    <button onclick="window.print()">🖨️ 打印 / 另存为 PDF</button>
+  </div>
+  <div class="sheet">
+    <div class="head">
+      <div>
+        <div style="font-size:20px;font-weight:800;color:#0f2b5b;">{company} · 跨境运费对账单</div>
+        <div style="font-size:11px;color:#475569;font-weight:700;">MONTHLY FREIGHT BILLING STATEMENT{f' — {esc(flt)}' if flt else ''}</div>
+      </div>
+      <div style="text-align:right;">
+        <div>出单日期：{now_dt.strftime('%Y-%m-%d')}</div>
+        <div>统计票数：{len(rows)} 票</div>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span>账单运费总额 (Total Billed)</span><strong>¥ {tot_rev:,.2f}</strong></div>
+      <div class="kpi"><span>已回款结清 (Paid)</span><strong style="color:#0f8a5f;">¥ {tot_paid:,.2f}</strong></div>
+      <div class="kpi"><span>待收应收款 (Receivable)</span><strong style="color:#d92d20;">¥ {tot_unpaid:,.2f}</strong></div>
+    </div>
+    <table>
+      <thead>
+        <tr><th class="c">#</th><th>追踪码</th><th>车牌 / 箱号</th><th>客户 / 货品</th><th>运输路线</th><th>当前进度</th><th class="r">运费金额</th><th class="c">回款状态</th></tr>
+      </thead>
+      <tbody>{tr_html}</tbody>
+    </table>
+    <div class="bank">
+      <b>对公收款账户信息：</b>{bank}{f'<br/><b>联系方式：</b>{contact}' if contact else ''}
+    </div>
+  </div>
+</body>
+</html>"""

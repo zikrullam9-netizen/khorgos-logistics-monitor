@@ -289,12 +289,22 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(id DESC);
                 """
             )
-            # Safe column migrations for pre-v2.3 databases
+            # Safe column migrations for pre-v3.0 databases
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(active_orders)").fetchall()}
             if "cost_cny" not in cols:
                 conn.execute("ALTER TABLE active_orders ADD COLUMN cost_cny REAL DEFAULT 0")
             if "owner_name" not in cols:
                 conn.execute("ALTER TABLE active_orders ADD COLUMN owner_name TEXT DEFAULT ''")
+            if "track_code" not in cols:
+                conn.execute("ALTER TABLE active_orders ADD COLUMN track_code TEXT DEFAULT ''")
+            if "payment_status" not in cols:
+                conn.execute("ALTER TABLE active_orders ADD COLUMN payment_status TEXT DEFAULT 'unpaid'")
+            # Backfill tracking codes for legacy orders
+            for row in conn.execute("SELECT id FROM active_orders WHERE track_code IS NULL OR track_code = ''").fetchall():
+                conn.execute(
+                    "UPDATE active_orders SET track_code = ? WHERE id = ?",
+                    (f"KH-{secrets.token_hex(3).upper()}", row["id"]),
+                )
             qcols = {r["name"] for r in conn.execute("PRAGMA table_info(quote_history)").fetchall()}
             if "owner_name" not in qcols:
                 conn.execute("ALTER TABLE quote_history ADD COLUMN owner_name TEXT DEFAULT ''")
@@ -1065,6 +1075,17 @@ class Database:
             rows = conn.execute("SELECT * FROM active_orders ORDER BY stage_idx ASC, id DESC LIMIT 200").fetchall()
             return [dict(r) for r in rows]
 
+    def get_order_by_track_code(self, code: str) -> dict[str, Any] | None:
+        c = (code or "").strip()
+        if not c:
+            return None
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM active_orders WHERE UPPER(track_code) = UPPER(?) OR ref_no = ? ORDER BY id DESC LIMIT 1",
+                (c, c),
+            ).fetchone()
+            return dict(row) if row else None
+
     def add_order(
         self,
         ref_no: str,
@@ -1079,15 +1100,18 @@ class Database:
         cost_cny: float = 0.0,
         note: str = "",
         owner_name: str = "",
+        payment_status: str = "unpaid",
     ) -> dict[str, Any]:
         ts = now_bjt_iso()
         stage_idx = max(0, min(5, int(stage_idx)))
+        pay_st = payment_status if payment_status in ("unpaid", "partial", "paid") else "unpaid"
+        track_code = f"KH-{secrets.token_hex(3).upper()}"
         with self._lock, self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO active_orders
-                (updated_at, ref_no, mode, client_name, cargo_desc, destination, slot_date, eta, stage_idx, freight_cny, cost_cny, note, owner_name)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (updated_at, ref_no, mode, client_name, cargo_desc, destination, slot_date, eta, stage_idx, freight_cny, cost_cny, note, owner_name, track_code, payment_status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ts,
@@ -1103,6 +1127,8 @@ class Database:
                     float(cost_cny or 0.0),
                     note.strip(),
                     owner_name.strip(),
+                    track_code,
+                    pay_st,
                 ),
             )
             return {
@@ -1120,6 +1146,8 @@ class Database:
                 "cost_cny": float(cost_cny or 0.0),
                 "note": note.strip(),
                 "owner_name": owner_name.strip(),
+                "track_code": track_code,
+                "payment_status": pay_st,
             }
 
     def update_order_stage(
@@ -1130,6 +1158,7 @@ class Database:
         freight_cny: float | None = None,
         cost_cny: float | None = None,
         note: str | None = None,
+        payment_status: str | None = None,
     ) -> None:
         sets = ["updated_at = ?"]
         vals: list[Any] = [now_bjt_iso()]
@@ -1148,6 +1177,9 @@ class Database:
         if note is not None:
             sets.append("note = ?")
             vals.append(note.strip())
+        if payment_status in ("unpaid", "partial", "paid"):
+            sets.append("payment_status = ?")
+            vals.append(payment_status)
         vals.append(item_id)
         with self._lock, self._connect() as conn:
             conn.execute(f"UPDATE active_orders SET {', '.join(sets)} WHERE id = ?", vals)
@@ -1444,10 +1476,37 @@ class Database:
                 rows = conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
             return [dict(r) for r in rows]
 
-    # ---------- Full Personal Data Backup & Restore (v2.3.0) ----------
+    def create_daily_hot_backup(self, keep: int = 7) -> str | None:
+        """Create a safe online SQLite hot backup once per day in data/auto_backups/."""
+        from pathlib import Path
+        today = datetime.now(BJT).strftime("%Y-%m-%d")
+        bdir = Path(self.db_path).resolve().parent / "auto_backups"
+        bdir.mkdir(parents=True, exist_ok=True)
+        target = bdir / f"khorgos_auto_{today}.db"
+        if target.exists():
+            return str(target)
+        try:
+            with self._lock, self._connect() as src:
+                dst = sqlite3.connect(str(target))
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+            # Keep only latest N backups
+            old_files = sorted(bdir.glob("khorgos_auto_*.db"), reverse=True)[keep:]
+            for f in old_files:
+                try:
+                    f.unlink()
+                except Exception:
+                    pass
+            return str(target)
+        except Exception:
+            return None
+
+    # ---------- Full Personal Data Backup & Restore (v3.0.0) ----------
     def export_personal_backup(self) -> dict[str, Any]:
         return {
-            "schema_version": "2.3.0",
+            "schema_version": "3.0.0",
             "exported_at": now_bjt_iso(),
             "edition": config.EDITION,
             "settings": self.get_settings(),

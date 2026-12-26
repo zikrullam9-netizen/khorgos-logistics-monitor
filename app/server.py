@@ -22,7 +22,10 @@ from .analytics import (
     MULTILANG_PHRASES,
     ORDER_STAGES,
     TAX_PRESETS,
+    build_client_statement_html,
+    build_packing_list_html,
     build_printable_report_html,
+    build_public_tracking_html,
     build_quote_document_html,
     calculate_container_load,
     calculate_landed_cost,
@@ -145,6 +148,7 @@ class OrderCreate(BaseModel):
     stage_idx: int = 0
     freight_cny: float = 0.0
     cost_cny: float = 0.0
+    payment_status: str = "unpaid"
     note: str = ""
 
 
@@ -153,6 +157,7 @@ class OrderStagePatch(BaseModel):
     eta: str | None = None
     freight_cny: float | None = None
     cost_cny: float | None = None
+    payment_status: str | None = None
     note: str | None = None
 
 
@@ -284,9 +289,10 @@ def _client_ip(request: Request) -> str:
 
 
 def _resolve_request_user(request: Request, engine: MonitorEngine) -> dict[str, Any] | None:
-    # 1. Session token (header or cookie)
+    # 1. Session token (header, query param for new-tab print/exports, or cookie)
     tok = (
         request.headers.get("X-Auth-Token", "").strip()
+        or request.query_params.get("token", "").strip()
         or request.cookies.get("khorgos_session", "").strip()
     )
     if tok:
@@ -342,6 +348,7 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             path in ("/", "/mobile", "/api/health", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/auth/bootstrap-admin", "/api/window/show")
             or path.startswith("/static/")
             or path.startswith("/api/tools/")
+            or path.startswith("/track/")
         )
 
         if auth_enforced and not is_open_path and method != "OPTIONS":
@@ -606,6 +613,12 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
     @app.get("/mobile")
     async def mobile_view():
         return FileResponse(str(STATIC_DIR / "mobile.html"))
+
+    @app.get("/track/{code}")
+    async def public_track_page(code: str):
+        ov = engine.get_overview()
+        order = engine.db.get_order_by_track_code(code)
+        return HTMLResponse(build_public_tracking_html(ov, order, query_code=code))
 
     @app.get("/api/overview")
     async def api_overview(request: Request):
@@ -960,6 +973,16 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             "wechat_articles": (ov.get("wechat_articles") or [])[:12],
             "executive_summary": build_executive_summary(ov),
             "holidays": get_upcoming_holidays(4),
+            "enterprise": ov.get("enterprise") or {},
+            "active_orders": [
+                {
+                    "id": o["id"], "ref_no": o["ref_no"], "track_code": o.get("track_code", ""),
+                    "mode": o["mode"], "client_name": o.get("client_name", ""),
+                    "destination": o.get("destination", ""), "eta": o.get("eta", ""),
+                    "stage_idx": o.get("stage_idx", 0), "owner_name": o.get("owner_name", ""),
+                }
+                for o in (ov.get("active_orders") or [])[:25]
+            ],
         }
 
     @app.get("/api/export/markdown")
@@ -1073,6 +1096,7 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             cost_cny=body.cost_cny,
             note=body.note,
             owner_name=(u or {}).get("display_name", ""),
+            payment_status=body.payment_status,
         )
         engine.db.add_audit_log("新建在途发运", item["ref_no"], f"{item['mode']} ➔ {item['destination']}", user=u, ip_addr=_client_ip(request))
         engine.broadcast("order_updated", item)
@@ -1087,9 +1111,10 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             freight_cny=body.freight_cny,
             cost_cny=body.cost_cny,
             note=body.note,
+            payment_status=body.payment_status,
         )
-        st_lbl = ORDER_STAGES[body.stage_idx] if body.stage_idx is not None and 0 <= body.stage_idx < len(ORDER_STAGES) else str(body.stage_idx)
-        engine.db.add_audit_log("更新在途进度", f"order#{item_id}", f"阶段={st_lbl}", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
+        st_lbl = ORDER_STAGES[body.stage_idx] if body.stage_idx is not None and 0 <= body.stage_idx < len(ORDER_STAGES) else (body.payment_status or "更新")
+        engine.db.add_audit_log("更新在途进度/回款", f"order#{item_id}", f"变更={st_lbl}", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
         engine.broadcast("order_updated", {"id": item_id, "stage_idx": body.stage_idx})
         return {"ok": True}
 
@@ -1144,6 +1169,20 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             return HTMLResponse("<h3>未找到该报价单记录</h3>", status_code=404)
         ov = engine.get_overview()
         return HTMLResponse(build_quote_document_html(ov, q.get("payload") or {}, quote_no=q["quote_no"]))
+
+    @app.get("/api/export/packing-list-html/{item_id}")
+    async def api_export_packing_list_html(item_id: int):
+        q = engine.db.get_quote(item_id)
+        if not q:
+            return HTMLResponse("<h3>未找到该单据记录</h3>", status_code=404)
+        ov = engine.get_overview()
+        return HTMLResponse(build_packing_list_html(ov, q.get("payload") or {}, quote_no=q["quote_no"]))
+
+    @app.get("/api/export/statement-html")
+    async def api_export_statement_html(client: str = Query("")):
+        ov = engine.get_overview()
+        orders = engine.db.list_orders()
+        return HTMLResponse(build_client_statement_html(ov, orders, client_filter=client))
 
     @app.get("/api/system/backup")
     async def api_export_backup():

@@ -60,7 +60,7 @@ def set_edition(edition: str) -> None:
     DB_PATH = DATA_DIR / get_edition_info()["db_filename"]
 
 
-APP_VERSION = "2.3.0"
+APP_VERSION = "3.0.0"
 APP_NAME = get_app_name()
 APP_SHORT_NAME = get_app_short_name()
 APP_ID = "Khorgos.Logistics.Monitor"

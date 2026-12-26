@@ -275,6 +275,8 @@ async function fetchJSON(url, opts = {}) {
 async function loadOverview() {
   try {
     const data = await fetchJSON("/api/overview");
+    const gate = $("enterpriseGateOverlay");
+    if (gate) gate.classList.add("hidden");
     const firstBoot = !state.overview;
     state.overview = data;
 
@@ -300,6 +302,14 @@ async function loadOverview() {
     renderAll(data);
   } catch (err) {
     console.error("Failed to load overview:", err);
+    // If server is in private enterprise mode (public_readonly=false), show full-screen login gate
+    try {
+      const h = await fetch("/api/health").then((r) => r.json());
+      if (h && h.auth_required && h.public_readonly === false) {
+        if ($("gateCompanyTitle")) $("gateCompanyTitle").textContent = h.app_name || "企业物流监测中台";
+        $("enterpriseGateOverlay")?.classList.remove("hidden");
+      }
+    } catch (_) {}
   }
 }
 
@@ -2684,20 +2694,23 @@ function renderOrdersBoard(orders) {
     const doneCnt = all.filter((o) => Number(o.stage_idx) >= 5).length;
     const totalRev = all.reduce((s, o) => s + (Number(o.freight_cny) || 0), 0);
     const totalCost = all.reduce((s, o) => s + (Number(o.cost_cny) || 0), 0);
+    const totalPaid = all.filter((o) => o.payment_status === "paid").reduce((s, o) => s + (Number(o.freight_cny) || 0), 0);
+    const totalUnpaid = Math.max(0, totalRev - totalPaid);
     const totalProfit = totalRev - totalCost;
     const marginPct = totalRev > 0 ? ((totalProfit / totalRev) * 100).toFixed(1) : "0.0";
     strip.innerHTML = `
-      <div class="fin-tile"><div class="ft-l">当前在途票数</div><div class="ft-v" style="color:var(--brand)">${activeCnt} 票</div><div class="ft-s">累计登记 ${all.length} 票</div></div>
-      <div class="fin-tile"><div class="ft-l">口岸查验 / 换装中</div><div class="ft-v" style="color:#d97706">${customsCnt} 票</div><div class="ft-s">中方放行与哈方清关</div></div>
-      <div class="fin-tile"><div class="ft-l">已签收完成</div><div class="ft-v" style="color:#0f8a5f">${doneCnt} 票</div><div class="ft-s">已闭环交付订单</div></div>
+      <div class="fin-tile"><div class="ft-l">当前在途 / 已签收</div><div class="ft-v" style="color:var(--brand)">${activeCnt} <span style="font-size:13px;color:var(--text-muted)">/ ${doneCnt} 票</span></div><div class="ft-s">口岸查验/换装中 ${customsCnt} 票</div></div>
       <div class="fin-tile"><div class="ft-l">台账运费总营收</div><div class="ft-v">¥${totalRev.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div><div class="ft-s">成本支出 ¥${totalCost.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div></div>
       <div class="fin-tile"><div class="ft-l">预估总毛利 / 毛利率</div><div class="ft-v" style="color:${totalProfit >= 0 ? "#0f8a5f" : "#d92d20"}">¥${totalProfit.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div><div class="ft-s">综合毛利率 ${marginPct}%</div></div>
+      <div class="fin-tile"><div class="ft-l">已回款结清</div><div class="ft-v" style="color:#0f8a5f">¥${totalPaid.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div><div class="ft-s">已结清订单回款</div></div>
+      <div class="fin-tile"><div class="ft-l">待收应收款</div><div class="ft-v" style="color:${totalUnpaid > 0 ? "#d97706" : "#0f8a5f"}">¥${totalUnpaid.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div><div class="ft-s">点击单据胶囊切换回款</div></div>
     `;
   }
 
   if (!box) return;
   const filtered = all.filter((o) => {
     if (orderFilterMode === "active") return Number(o.stage_idx) < 5;
+    if (orderFilterMode === "unpaid") return (o.payment_status || "unpaid") !== "paid";
     if (orderFilterMode === "done") return Number(o.stage_idx) >= 5;
     return true;
   });
@@ -2705,14 +2718,24 @@ function renderOrdersBoard(orders) {
     box.innerHTML = '<div class="empty-box">暂无符合条件的在途发运单，可在上方录入车牌号或集装箱号一键追踪</div>';
     return;
   }
+  const payMeta = {
+    unpaid: { lbl: "未收款", next: "partial", cls: "tag-high" },
+    partial: { lbl: "已收定金", next: "paid", cls: "tag-medium" },
+    paid: { lbl: "已结清", next: "unpaid", cls: "tag-low" },
+  };
   box.innerHTML = filtered
     .map((o) => {
       const idx = Math.max(0, Math.min(5, Number(o.stage_idx || 0)));
       const isDone = idx >= 5;
       const rev = Number(o.freight_cny) || 0;
       const cost = Number(o.cost_cny) || 0;
+      const pm = payMeta[o.payment_status || "unpaid"] || payMeta.unpaid;
       const finBadge = rev > 0
         ? `<span class="status-pill ${rev - cost >= 0 ? "tag-low" : "tag-critical"}" style="margin-left:6px;">报价 ¥${rev.toLocaleString("zh-CN")}${cost > 0 ? ` · 毛利 ¥${(rev - cost).toLocaleString("zh-CN")}` : ""}</span>`
+        : "";
+      const payBtn = `<button type="button" class="status-pill ${pm.cls}" style="margin-left:6px;border:none;cursor:pointer;" title="点击切换回款状态" onclick="cycleOrderPayment(${o.id}, '${pm.next}')">${pm.lbl}</button>`;
+      const trackBtn = o.track_code
+        ? `<button class="btn btn-outline btn-sm" onclick="copyTrackLink('${escapeHtml(o.track_code)}')" title="复制中俄英三语客户自助查单链接">🔗 查单链接</button>`
         : "";
       const trackHtml = ORDER_STAGE_NAMES.map((sn, si) => {
         const cls = si < idx ? "done" : si === idx ? "current" : "";
@@ -2724,14 +2747,17 @@ function renderOrdersBoard(orders) {
             <div>
               <span class="status-pill ${isDone ? "tag-low" : "pill-blue"}">${escapeHtml(o.mode)}</span>
               <strong style="margin-left:6px;font-size:14px;color:var(--text);">${escapeHtml(o.ref_no)}</strong>
+              ${o.track_code ? `<code style="margin-left:5px;font-size:11px;color:var(--brand);background:var(--brand-soft);padding:1px 6px;border-radius:5px;">${escapeHtml(o.track_code)}</code>` : ""}
               <span style="margin-left:8px;font-size:12.5px;color:var(--text-sec);">${escapeHtml(o.client_name || o.cargo_desc || "")} ➔ ${escapeHtml(o.destination || "阿拉木图")}</span>
               ${o.owner_name ? `<span class="status-pill pill-neutral" style="margin-left:6px;">👤 ${escapeHtml(o.owner_name)}</span>` : ""}
               ${o.eta ? `<span class="status-pill pill-neutral" style="margin-left:6px;">ETA: ${escapeHtml(o.eta)}</span>` : ""}
               ${finBadge}
+              ${payBtn}
             </div>
             <div class="btn-group">
               ${!isDone ? `<button class="btn btn-primary btn-sm" onclick="setOrderStage(${o.id}, ${idx + 1})">推进下一节点 →</button>` : ""}
-              <button class="btn btn-outline btn-sm" onclick="copyOrderClientNotice(${o.id})">复制发客户</button>
+              ${trackBtn}
+              <button class="btn btn-outline btn-sm" onclick="copyOrderClientNotice(${o.id})">复制双语</button>
               <button class="link-btn" style="color:var(--red)" onclick="deleteOrder(${o.id})">删除</button>
             </div>
           </div>
@@ -2975,7 +3001,8 @@ function renderQuoteHistory(quotes) {
             <strong style="margin-left:6px;color:var(--text);">${escapeHtml(q.quote_no)}</strong>
           </div>
           <div class="btn-group">
-            <a class="btn btn-primary btn-sm" href="/api/export/quote-html/${q.id}" target="_blank">打开 A4 打印</a>
+            <a class="btn btn-primary btn-sm" href="${authUrl(`/api/export/quote-html/${q.id}`)}" target="_blank">A4 报价单</a>
+            <a class="btn btn-outline btn-sm" href="${authUrl(`/api/export/packing-list-html/${q.id}`)}" target="_blank">📦 装箱单</a>
             <button class="link-btn" style="color:var(--red)" onclick="deleteQuote(${q.id})">删除</button>
           </div>
         </div>
@@ -3413,6 +3440,86 @@ window.deleteEnterpriseUser = async (id) => {
 };
 if ($("btnRefreshAudit")) $("btnRefreshAudit").addEventListener("click", loadEnterpriseAdminData);
 if ($("entAuditSearch")) $("entAuditSearch").addEventListener("input", () => { clearTimeout(window._audT); window._audT = setTimeout(loadEnterpriseAdminData, 250); });
+
+// ---------- v3.0.0: Payment Toggle, Public Client Tracking Link, Statement PDF, Wallboard & Private Gate ----------
+window.cycleOrderPayment = async (id, nextStatus) => {
+  await fetchJSON(`/api/orders/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ payment_status: nextStatus }),
+  });
+  showToast("回款状态已更新", nextStatus === "paid" ? "已标记为「已结清」" : nextStatus === "partial" ? "已标记为「已收定金」" : "已重置为「未收款」");
+  loadOverview();
+};
+
+window.copyTrackLink = async (code) => {
+  const url = `${window.location.origin}/track/${encodeURIComponent(code)}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("客户自助查单链接已复制", `${url}（免登录可查，绝不泄露公司内部成本与毛利）`);
+  } catch (_) {
+    window.open(url, "_blank");
+  }
+};
+
+function authUrl(path) {
+  const tok = localStorage.getItem("khorgos_session_token") || "";
+  const key = localStorage.getItem("khorgos_cloud_key") || "";
+  const sep = path.includes("?") ? "&" : "?";
+  const qs = [];
+  if (tok) qs.push("token=" + encodeURIComponent(tok));
+  if (key) qs.push("key=" + encodeURIComponent(key));
+  return qs.length ? `${path}${sep}${qs.join("&")}` : path;
+}
+
+if ($("btnExportStatement")) {
+  $("btnExportStatement").addEventListener("click", () => {
+    const client = window.prompt("输入要筛选的客户名称（留空则导出全部发运月度对账单）：", "") || "";
+    window.open(authUrl(`/api/export/statement-html?client=${encodeURIComponent(client.trim())}`), "_blank");
+  });
+}
+
+if ($("btnWallboard")) {
+  $("btnWallboard").addEventListener("click", () => {
+    const on = document.body.classList.toggle("wallboard-mode");
+    $("btnWallboard").innerHTML = on ? "<span>✕ 退出大屏</span>" : "<span>📺 大屏</span>";
+    if (on) {
+      switchTab("overview");
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+}
+
+if ($("gateLoginForm")) {
+  $("gateLoginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = $("gateErr");
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("gateUser").value.trim(),
+          password: $("gatePass").value,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.ok) {
+        if (errEl) { errEl.style.display = "block"; errEl.textContent = d.error || "账号或密码错误"; }
+        return;
+      }
+      if (d.token) localStorage.setItem("khorgos_session_token", d.token);
+      $("gatePass").value = "";
+      $("enterpriseGateOverlay").classList.add("hidden");
+      showToast("登录成功", `欢迎进入企业工作台，${d.user.display_name}`);
+      loadOverview();
+    } catch (err) {
+      if (errEl) { errEl.style.display = "block"; errEl.textContent = "登录异常：" + err.message; }
+    }
+  });
+}
 if ($("btnRestoreJson") && $("restoreFileInput")) {
   $("btnRestoreJson").addEventListener("click", () => $("restoreFileInput").click());
   $("restoreFileInput").addEventListener("change", async (e) => {

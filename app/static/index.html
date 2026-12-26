@@ -145,6 +145,9 @@
               <button type="button" id="btnPrintReport" class="export-menu-item">🖨️ A4 汇报打印 / 另存 PDF</button>
             </div>
           </details>
+          <button id="btnWallboard" class="btn btn-outline" title="开启/退出办公室大屏投屏看板模式">
+            <span>📺 大屏</span>
+          </button>
           <button id="btnAuthStatus" class="btn btn-outline" title="登录企业员工账号或切换账号">
             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             <span id="authStatusText">员工登录</span>
@@ -1160,10 +1163,14 @@
                 <h2 class="card-title">在途发运 &amp; 车队排号全生命周期进度看板</h2>
                 <p class="card-desc">登记正在出境的货车/班列，支持一键「推进下一节点」并生成发给客户的多语在途通报（同步导出至全量 ZIP）</p>
               </div>
-                <div class="seg-group" id="orderFilterTabs">
-                  <button class="seg-btn active" data-of="active">进行中</button>
-                  <button class="seg-btn" data-of="done">已签收</button>
-                  <button class="seg-btn" data-of="all">全部发运</button>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <div class="seg-group" id="orderFilterTabs">
+                    <button class="seg-btn active" data-of="active">进行中</button>
+                    <button class="seg-btn" data-of="unpaid">待回款</button>
+                    <button class="seg-btn" data-of="done">已签收</button>
+                    <button class="seg-btn" data-of="all">全部发运</button>
+                  </div>
+                  <button type="button" id="btnExportStatement" class="btn btn-outline btn-sm">🧾 导出对账单 (A4)</button>
                 </div>
               </div>
             <div id="orderFinanceStrip" class="order-fin-strip"></div>
@@ -1822,6 +1829,28 @@
           <p>点击窗口关闭按钮会默认最小化至电脑右下角托盘继续监测；出现放号、极端天气或重要新闻会自动弹出系统通知，托盘图标也会出现未读红点提示。</p>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- v3.0.0: Full-Screen Enterprise Private Login Gate (When public_readonly == false & unauthenticated) -->
+  <div id="enterpriseGateOverlay" class="ent-gate hidden">
+    <div class="ent-gate-card">
+      <div class="ent-gate-head">
+        <div style="font-size:12px;opacity:0.85;font-weight:700;">🔒 企业内部私密工作台 · 需员工身份认证</div>
+        <h2 id="gateCompanyTitle" style="font-size:21px;font-weight:800;margin-top:6px;">霍尔果斯口岸国际物流监测中心</h2>
+      </div>
+      <form id="gateLoginForm" class="form-stack" style="padding:22px 24px;">
+        <label class="field">
+          <span>企业员工账号</span>
+          <input id="gateUser" type="text" class="input" placeholder="请输入管理员分配的登录账号" required />
+        </label>
+        <label class="field">
+          <span>登录密码</span>
+          <input id="gatePass" type="password" class="input" placeholder="请输入登录密码" required />
+        </label>
+        <div id="gateErr" style="font-size:12px;color:#d92d20;font-weight:700;display:none;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:11px;">登录进入企业工作台 →</button>
+      </form>
     </div>
   </div>
 

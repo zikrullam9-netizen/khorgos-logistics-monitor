@@ -352,8 +352,21 @@
 
     <!-- TAB 1: 总览 -->
     <section id="pane-home" class="tab-pane active">
+      <div id="mNoticeBar" class="sum-box c-blue" style="display:none;margin-bottom:0;"></div>
       <div id="mHolidayCard" class="sum-box c-red" style="display:none;margin-bottom:0;"></div>
       <div class="kpi2" id="mKpiGrid"></div>
+
+      <!-- v3.0.0: Mobile On-The-Go Enterprise Active Orders Card -->
+      <div class="card" id="mOrdersCard" style="display:none;">
+        <div class="card-hd">
+          <div>
+            <div class="card-t">企业在途发运（手机快捷推进）</div>
+            <div class="card-sub" id="mOrdersSub">随时点「推进」更新进度，或复制客户自助查单链接</div>
+          </div>
+          <button class="btn-mini" id="mBtnLogin" onclick="mobileLoginPrompt()" style="padding:5px 10px;font-size:11px;">员工登录</button>
+        </div>
+        <div id="mActiveOrdersList"></div>
+      </div>
 
       <div class="card">
         <div class="card-hd">
@@ -647,6 +660,63 @@
       localStorage.setItem("khorgos_install_dismissed", "1");
     }
 
+    function _getApiBase() {
+      const pc = (localStorage.getItem("khorgos_pc_url") || "").replace(/\/+$/, "");
+      if (pc) return pc;
+      if (location.pathname.startsWith("/mobile")) return "";
+      return "";
+    }
+
+    window.mobileLoginPrompt = async function() {
+      const u = window.prompt("请输入企业员工登录账号：", localStorage.getItem("khorgos_mob_uname") || "");
+      if (!u || !u.trim()) return;
+      const p = window.prompt("请输入登录密码：", "");
+      if (!p) return;
+      try {
+        const res = await fetch(_getApiBase() + "/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: u.trim(), password: p }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) { showToast(d.error || "账号或密码错误"); return; }
+        if (d.token) localStorage.setItem("khorgos_session_token", d.token);
+        localStorage.setItem("khorgos_mob_uname", u.trim());
+        localStorage.setItem("khorgos_mob_user", d.user.display_name || u.trim());
+        showToast("登录成功：" + (d.user.display_name || u.trim()));
+        triggerRefresh();
+      } catch (e) { showToast("登录失败：" + e.message); }
+    };
+
+    window.mobileAdvanceOrder = async function(id, nextIdx) {
+      const tok = localStorage.getItem("khorgos_session_token") || "";
+      const hdrs = { "Content-Type": "application/json" };
+      if (tok) hdrs["X-Auth-Token"] = tok;
+      try {
+        const res = await fetch(_getApiBase() + `/api/orders/${id}`, {
+          method: "PATCH",
+          headers: hdrs,
+          body: JSON.stringify({ stage_idx: nextIdx }),
+        });
+        if (res.status === 401) { showToast("请先点右上角「员工登录」"); mobileLoginPrompt(); return; }
+        if (res.status === 403) { showToast("当前只读角色无权推进进度"); return; }
+        if (!res.ok) { showToast("推进失败 HTTP " + res.status); return; }
+        showToast("已推进至下一进度节点 ✓");
+        triggerRefresh();
+      } catch (e) { showToast("网络异常：" + e.message); }
+    };
+
+    window.mobileCopyTrack = async function(code) {
+      const base = _getApiBase() || location.origin;
+      const url = `${base}/track/${encodeURIComponent(code)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("客户查单链接已复制");
+      } catch (_) {
+        window.open(url, "_blank");
+      }
+    };
+
     // Direct browser live refresh for CORS-open weather & FX endpoints (enhances PWA freshness)
     async function refreshLiveWeatherAndFxInBrowser(d) {
       try {
@@ -831,6 +901,49 @@
       try { localStorage.setItem("khorgos_last_snapshot", JSON.stringify(d)); } catch (_) {}
 
       document.getElementById("mSyncTime").textContent = "更新时间：" + (d.updated_at || d.server_time || "--");
+      // v3.0.0: Company white-label branding, pinned notice & on-the-go mobile orders
+      const ent = d.enterprise || {};
+      if (ent.company_short_name || ent.company_name) {
+        document.getElementById("mEyebrow").textContent = ent.company_short_name || ent.company_name;
+      }
+      const mNot = document.getElementById("mNoticeBar");
+      if (mNot) {
+        if (ent.company_notice) {
+          mNot.style.display = "block";
+          mNot.innerHTML = `<div class="sum-tag">📢 企业内部通知</div><div class="sum-txt" style="font-size:12px;">${esc(ent.company_notice)}</div>`;
+        } else {
+          mNot.style.display = "none";
+        }
+      }
+      const mOrdCard = document.getElementById("mOrdersCard");
+      const mOrdList = document.getElementById("mActiveOrdersList");
+      const activeOrds = (d.active_orders || []).filter(o => Number(o.stage_idx || 0) < 5);
+      const STAGES_M = ["待排号", "已约排号", "中方放行", "哈方清关/换装", "境外在途", "已签收"];
+      if (mOrdCard && mOrdList) {
+        if (activeOrds.length > 0 || location.pathname.startsWith("/mobile")) {
+          mOrdCard.style.display = "block";
+          const savedUser = localStorage.getItem("khorgos_mob_user") || "";
+          const lBtn = document.getElementById("mBtnLogin");
+          if (lBtn) lBtn.textContent = savedUser ? `👤 ${savedUser}` : "员工登录";
+          mOrdList.innerHTML = activeOrds.length ? activeOrds.slice(0, 8).map(o => {
+            const idx = Number(o.stage_idx || 0);
+            const stName = STAGES_M[idx] || "在途";
+            return `
+              <div class="list-row" style="gap:8px;">
+                <div style="min-width:0;flex:1;">
+                  <div class="lr-t">${esc(o.ref_no)} <span class="pill" style="font-size:10px;padding:1px 6px;">${esc(stName)}</span></div>
+                  <div class="lr-s">${esc(o.client_name || o.mode)} ➔ ${esc(o.destination)}${o.eta ? ` · ETA ${esc(o.eta)}` : ""}</div>
+                </div>
+                <div style="display:flex;gap:5px;flex-shrink:0;">
+                  ${o.track_code ? `<button class="btn-mini" style="background:#f1f5f9;color:#0f2b5b;padding:5px 8px;font-size:11px;" onclick="mobileCopyTrack('${esc(o.track_code)}')">查单</button>` : ""}
+                  <button class="btn-mini" style="padding:5px 8px;font-size:11px;" onclick="mobileAdvanceOrder(${o.id}, ${idx + 1})">推进 →</button>
+                </div>
+              </div>`;
+          }).join("") : '<div class="lr-s" style="padding:8px 0;">暂无在途车队/班列发运记录</div>';
+        } else {
+          mOrdCard.style.display = "none";
+        }
+      }
       const hb = d.holidays && d.holidays.banner;
       const mHol = document.getElementById("mHolidayCard");
       if (mHol && hb) {

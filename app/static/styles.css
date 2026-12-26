@@ -1158,3 +1158,34 @@ html[dir="rtl"] .export-menu { right: auto; left: 0; }
   .order-fin-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .quote-item-row { grid-template-columns: 1fr 1fr; }
 }
+
+/* v3.0.0: Full-Screen Enterprise Gate & TV Wallboard Mode */
+.ent-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: linear-gradient(155deg, #0f2b5b 0%, #165dff 52%, #0f172a 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.ent-gate.hidden { display: none !important; }
+.ent-gate-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--card-bg);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.ent-gate-head {
+  background: linear-gradient(135deg, #0f2b5b, #165dff);
+  color: #fff;
+  padding: 22px 24px;
+}
+body.wallboard-mode .sidebar { display: none !important; }
+body.wallboard-mode .workspace { margin-left: 0 !important; width: 100% !important; }
+body.wallboard-mode .main-scroll { padding: 14px 20px !important; }
+body.wallboard-mode #btnWallboard { background: var(--brand); color: #fff; border-color: var(--brand); }
+.link-btn, .btn-group .btn { white-space: nowrap; }
