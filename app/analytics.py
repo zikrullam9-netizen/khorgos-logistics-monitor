@@ -972,3 +972,316 @@ def calculate_container_load(
         "recommended_summary": f"共 {cnt} 箱（{total_vol_m3} m³ / {total_tons} 吨，{cargo_nature}），最推荐【{best['name']}】：需 {best['units_needed']} 台/柜（单柜最多装 {best['max_boxes_per_unit']} 箱，容积率 {best['vol_util_pct']}% · 载重率 {best['wt_util_pct']}%）。",
         "options": options,
     }
+
+
+# =============================================================================
+# 10. 正式对外报价单 & 形式发票 (PI) / 装箱单 A4 多语打印生成器 (v2.1.0)
+# =============================================================================
+def compute_quote_totals(overview: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Compute line subtotals, freight/customs extras, and live FX conversion for a formal quotation."""
+    fx_rates = {r["code"]: r for r in ((overview.get("fx") or {}).get("rates") or [])}
+    usd_per_cny = float(fx_rates.get("USD", {}).get("rate_per_cny") or 0.148)
+    kzt_per_cny = float(fx_rates.get("KZT", {}).get("rate_per_cny") or 69.0)
+    eur_per_cny = float(fx_rates.get("EUR", {}).get("rate_per_cny") or 0.136)
+    rub_per_cny = float(fx_rates.get("RUB", {}).get("rate_per_cny") or 13.5)
+    rate_map = {"CNY": 1.0, "USD": usd_per_cny, "KZT": kzt_per_cny, "EUR": eur_per_cny, "RUB": rub_per_cny}
+    sym_map = {"CNY": "¥", "USD": "$", "KZT": "₸", "EUR": "€", "RUB": "₽"}
+
+    curr = str(payload.get("currency") or "USD").upper()
+    if curr not in rate_map:
+        curr = "USD"
+    fx_rate = rate_map[curr]
+
+    items_raw = payload.get("items") or []
+    items_calc: list[dict[str, Any]] = []
+    goods_cny = 0.0
+    total_pkgs = 0
+    total_weight_kg = 0.0
+    for it in items_raw:
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        hs = str(it.get("hs_code") or "").strip()
+        qty = max(0.0, float(it.get("qty") or 1))
+        unit = str(it.get("unit") or "件").strip()
+        wt_kg = max(0.0, float(it.get("weight_kg") or 0))
+        unit_cny = max(0.0, float(it.get("unit_price_cny") or 0))
+        sub_cny = round(qty * unit_cny, 2)
+        goods_cny += sub_cny
+        total_pkgs += int(round(qty))
+        total_weight_kg += wt_kg
+        items_calc.append({
+            "name": name,
+            "hs_code": hs,
+            "qty": qty,
+            "unit": unit,
+            "weight_kg": round(wt_kg, 1),
+            "unit_price_cny": round(unit_cny, 2),
+            "subtotal_cny": sub_cny,
+            "subtotal_foreign": round(sub_cny * fx_rate, 0 if curr == "KZT" else 2),
+        })
+
+    freight_cny = max(0.0, float(payload.get("freight_cny") or 0))
+    customs_cny = max(0.0, float(payload.get("customs_cny") or 0))
+    insurance_cny = max(0.0, float(payload.get("insurance_cny") or 0))
+    total_cny = round(goods_cny + freight_cny + customs_cny + insurance_cny, 2)
+    total_foreign = round(total_cny * fx_rate, 0 if curr == "KZT" else 2)
+
+    return {
+        "currency": curr,
+        "symbol": sym_map[curr],
+        "fx_rate": fx_rate,
+        "fx_source": (overview.get("fx") or {}).get("source_name") or "中国银行实时牌价",
+        "items": items_calc,
+        "goods_cny": round(goods_cny, 2),
+        "freight_cny": round(freight_cny, 2),
+        "customs_cny": round(customs_cny, 2),
+        "insurance_cny": round(insurance_cny, 2),
+        "total_cny": total_cny,
+        "total_foreign": total_foreign,
+        "total_pkgs": total_pkgs,
+        "total_weight_kg": round(total_weight_kg, 1),
+    }
+
+
+def build_quote_document_html(overview: dict[str, Any], payload: dict[str, Any], quote_no: str = "") -> str:
+    """Generate a crisp print-ready A4 Commercial Quotation / Proforma Invoice (CN-RU / CN-EN / CN)."""
+    import html as _html
+    from datetime import timedelta
+
+    now_dt = datetime.now(BJT)
+    if not quote_no:
+        quote_no = f"KHQ-{now_dt.strftime('%Y%m%d-%H%M')}"
+    valid_days = max(1, min(90, int(payload.get("valid_days") or 7)))
+    valid_until = (now_dt + timedelta(days=valid_days)).strftime("%Y-%m-%d")
+    lang = str(payload.get("lang") or "zh_ru")
+    calc = compute_quote_totals(overview, payload)
+
+    titles = {
+        "zh_ru": ("商业报价单 / 形式发票", "КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ / PROFORMA INVOICE"),
+        "zh_en": ("商业报价单 / 形式发票", "COMMERCIAL QUOTATION / PROFORMA INVOICE"),
+        "zh": ("跨境物流与进出口正式报价单", "KHORGOS CROSS-BORDER QUOTATION"),
+    }
+    t_main, t_sub = titles.get(lang, titles["zh_ru"])
+    L = {
+        "zh_ru": {
+            "seller": "卖方 / 承运方 (Продавец / Экспедитор)",
+            "buyer": "买方 / 客户 (Покупатель / Клиент)",
+            "incoterm": "贸易术语 (Инкотермс)",
+            "mode": "运输方式 (Вид транспорта)",
+            "route": "发运口岸 / 目的地 (Маршрут)",
+            "valid": "报价有效期 (Действительно до)",
+            "th_name": "货物品名与规格 / Наименование",
+            "th_hs": "HS 编码 / ТН ВЭД",
+            "th_qty": "数量 / Кол-во",
+            "th_wt": "毛重(kg) / Вес",
+            "th_up": "单价(CNY) / Цена",
+            "th_sub": f"小计 ({calc['currency']}) / Сумма",
+            "goods": "货值小计 / Стоимость товара",
+            "freight": "跨境干线运费 / Международный фрахт",
+            "customs": "报关/清关及口岸杂费 / Таможенное оформление",
+            "ins": "货运保险费 / Страхование груза",
+            "total": "报价总计 / ИТОГО К ОПЛАТЕ",
+            "notes": "交付条款与备注 / Условия и примечания",
+            "sig_s": "卖方 / 承运方签章 (Подпись и печать продавца)",
+            "sig_b": "买方确认签章 (Подпись и печать покупателя)",
+        },
+        "zh_en": {
+            "seller": "卖方 / 承运方 (Seller / Forwarder)",
+            "buyer": "买方 / 客户 (Buyer / Consignee)",
+            "incoterm": "贸易术语 (Incoterms)",
+            "mode": "运输方式 (Transport Mode)",
+            "route": "口岸 / 路线 (Route)",
+            "valid": "有效期至 (Valid Until)",
+            "th_name": "品名规格 / Description of Goods",
+            "th_hs": "HS 编码 / HS Code",
+            "th_qty": "数量 / Qty",
+            "th_wt": "毛重(kg) / Gross Wt",
+            "th_up": "单价(CNY) / Unit Price",
+            "th_sub": f"小计 ({calc['currency']}) / Amount",
+            "goods": "货值小计 / Goods Subtotal",
+            "freight": "跨境运费 / International Freight",
+            "customs": "报关清关杂费 / Customs & Port Charges",
+            "ins": "货运保险费 / Cargo Insurance",
+            "total": "报价总计 / GRAND TOTAL",
+            "notes": "备注与结算条款 / Terms & Remarks",
+            "sig_s": "卖方签章 (Authorized Signature - Seller)",
+            "sig_b": "买方确认 (Confirmed By - Buyer)",
+        },
+        "zh": {
+            "seller": "卖方 / 承运方",
+            "buyer": "买方 / 委托客户",
+            "incoterm": "贸易条款 (Incoterms)",
+            "mode": "运输方式",
+            "route": "发运口岸与目的地",
+            "valid": "报价有效期至",
+            "th_name": "货物品名与规格",
+            "th_hs": "HS 编码",
+            "th_qty": "数量",
+            "th_wt": "毛重 (kg)",
+            "th_up": "单价 (元)",
+            "th_sub": f"小计 ({calc['currency']})",
+            "goods": "货值小计",
+            "freight": "跨境干线运费",
+            "customs": "报关清关及口岸杂费",
+            "ins": "货运保险费",
+            "total": "报价总计",
+            "notes": "交付条款与备注",
+            "sig_s": "卖方 / 承运方签章",
+            "sig_b": "买方确认签章",
+        },
+    }.get(lang, {})
+
+    esc = _html.escape
+    seller = esc(str(payload.get("seller") or "霍尔果斯丝路国际物流有限公司"))
+    buyer = esc(str(payload.get("buyer") or "ALMATY SILKWAY TRADE LLP"))
+    incoterm = esc(str(payload.get("incoterm") or "DAP 阿拉木图"))
+    mode = esc(str(payload.get("mode") or "公路整车 (霍尔果斯-努尔饶尔)"))
+    route = esc(str(payload.get("route") or "中国霍尔果斯口岸 ➔ 哈萨克斯坦阿拉木图"))
+    remarks = esc(str(payload.get("remarks") or "1. 报价按出单当日中国银行牌价折算，汇率波动超±1.5%按实结算；\n2. 含中方出口报关与装卸协调，哈方目的港查验/滞箱费实报实销；\n3. 确认后请回传盖章件并安排定金，以便锁定 CarGoRuqsat 排号或班列舱位。")).replace("\n", "<br/>")
+
+    def fmt_f(val: float) -> str:
+        return f"{calc['symbol']} {val:,.0f}" if calc["currency"] == "KZT" else f"{calc['symbol']} {val:,.2f}"
+
+    rows_html = ""
+    for idx, it in enumerate(calc["items"], 1):
+        rows_html += (
+            f"<tr>"
+            f"<td class='c'>{idx}</td>"
+            f"<td><b>{esc(it['name'])}</b></td>"
+            f"<td class='c mono'>{esc(it['hs_code'] or '--')}</td>"
+            f"<td class='r'>{it['qty']:g} {esc(it['unit'])}</td>"
+            f"<td class='r'>{it['weight_kg']:,.1f}</td>"
+            f"<td class='r'>¥ {it['unit_price_cny']:,.2f}</td>"
+            f"<td class='r'><b>{fmt_f(it['subtotal_foreign'])}</b><div class='sub'>¥ {it['subtotal_cny']:,.2f}</div></td>"
+            f"</tr>"
+        )
+    if not rows_html:
+        rows_html = "<tr><td colspan='7' class='c' style='color:#6b7280;padding:18px;'>（仅含物流运费报价 / Freight-Only Quotation）</td></tr>"
+
+    fx_note = f"1 CNY = {calc['fx_rate']:.4f} {calc['currency']}（参考源：{esc(calc['fx_source'])} · {now_dt.strftime('%Y-%m-%d %H:%M')} BJT）"
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>{esc(quote_no)} - {t_main}</title>
+<style>
+  @page {{ size: A4; margin: 14mm; }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; color: #111827; background: #edf1f7; font-size: 12.5px; line-height: 1.55; }}
+  .toolbar {{ position: sticky; top: 0; background: #0f2b5b; color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 99; box-shadow: 0 2px 10px rgba(0,0,0,0.18); }}
+  .toolbar button {{ background: #165dff; color: #fff; border: none; padding: 8px 16px; border-radius: 7px; font-weight: 700; cursor: pointer; font-size: 13px; }}
+  .sheet {{ max-width: 210mm; min-height: 280mm; margin: 18px auto 30px; background: #fff; padding: 16mm 16mm 14mm; box-shadow: 0 8px 30px rgba(15,43,91,0.12); border-radius: 4px; }}
+  .doc-head {{ display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0f2b5b; padding-bottom: 12px; margin-bottom: 14px; }}
+  .doc-title {{ font-size: 21px; font-weight: 800; color: #0f2b5b; }}
+  .doc-sub {{ font-size: 11px; color: #4b5563; letter-spacing: 0.6px; margin-top: 2px; font-weight: 700; }}
+  .doc-meta {{ text-align: right; font-size: 12px; color: #374151; }}
+  .doc-meta b {{ color: #0f2b5b; font-size: 13px; }}
+  .parties {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }}
+  .box {{ border: 1px solid #d7e0ec; border-radius: 6px; padding: 10px 12px; background: #f8fafd; }}
+  .box-lbl {{ font-size: 10.5px; color: #64748b; font-weight: 700; margin-bottom: 3px; text-transform: uppercase; }}
+  .box-val {{ font-size: 13.5px; font-weight: 800; color: #111827; }}
+  .meta-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }}
+  .meta-cell {{ border: 1px solid #e5eaf1; border-radius: 6px; padding: 7px 10px; }}
+  .meta-cell span {{ display: block; font-size: 10.5px; color: #64748b; }}
+  .meta-cell strong {{ font-size: 12px; color: #0f2b5b; }}
+  table {{ width: 100%; border-collapse: collapse; margin-bottom: 14px; }}
+  th {{ background: #0f2b5b; color: #fff; font-size: 11.5px; padding: 8px 7px; text-align: left; border: 1px solid #0f2b5b; }}
+  td {{ padding: 8px 7px; border: 1px solid #dce3ee; vertical-align: middle; }}
+  tbody tr:nth-child(even) {{ background: #fafcff; }}
+  .c {{ text-align: center; }}
+  .r {{ text-align: right; }}
+  .mono {{ font-family: Consolas, monospace; }}
+  .sub {{ font-size: 10.5px; color: #6b7280; font-weight: 400; }}
+  .totals-wrap {{ display: flex; justify-content: flex-end; margin-bottom: 16px; }}
+  .totals-box {{ width: 410px; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; }}
+  .t-row {{ display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; border-bottom: 1px solid #e5eaf1; font-size: 12px; }}
+  .t-row span:last-child {{ white-space: nowrap; flex-shrink: 0; }}
+  .t-row.grand {{ background: #edf3ff; color: #0f2b5b; font-weight: 800; font-size: 14px; border-bottom: none; padding: 10px 12px; }}
+  .notes {{ border: 1px solid #e5eaf1; border-left: 4px solid #165dff; padding: 10px 12px; border-radius: 4px; background: #f9fbff; margin-bottom: 22px; }}
+  .notes h4 {{ font-size: 11.5px; color: #0f2b5b; margin-bottom: 4px; }}
+  .fx-foot {{ font-size: 11px; color: #475569; margin-bottom: 18px; }}
+  .sigs {{ display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 20px; }}
+  .sig-box {{ border-top: 1px dashed #94a3b8; padding-top: 8px; font-size: 11.5px; color: #475569; min-height: 68px; }}
+  @media print {{
+    body {{ background: #fff; }}
+    .toolbar {{ display: none !important; }}
+    .sheet {{ margin: 0; box-shadow: none; padding: 0; width: 100%; max-width: none; min-height: auto; }}
+  }}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <span>📄 A4 正式对外报价单 / 形式发票预览（单号：{esc(quote_no)}）</span>
+    <div style="display:flex;gap:10px;">
+      <button onclick="window.print()">🖨️ 打印 / 另存为 PDF</button>
+    </div>
+  </div>
+  <div class="sheet">
+    <div class="doc-head">
+      <div>
+        <div class="doc-title">{t_main}</div>
+        <div class="doc-sub">{t_sub}</div>
+      </div>
+      <div class="doc-meta">
+        <div>单号 No.：<b>{esc(quote_no)}</b></div>
+        <div>日期 Date：{now_dt.strftime('%Y-%m-%d')}</div>
+        <div>总件数/总毛重：{calc['total_pkgs']} 件 · {calc['total_weight_kg']:,.1f} kg</div>
+      </div>
+    </div>
+
+    <div class="parties">
+      <div class="box"><div class="box-lbl">{L['seller']}</div><div class="box-val">{seller}</div></div>
+      <div class="box"><div class="box-lbl">{L['buyer']}</div><div class="box-val">{buyer}</div></div>
+    </div>
+
+    <div class="meta-grid">
+      <div class="meta-cell"><span>{L['incoterm']}</span><strong>{incoterm}</strong></div>
+      <div class="meta-cell"><span>{L['mode']}</span><strong>{mode}</strong></div>
+      <div class="meta-cell"><span>{L['route']}</span><strong>{route}</strong></div>
+      <div class="meta-cell"><span>{L['valid']}</span><strong>{valid_until}（{valid_days}天）</strong></div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th class="c" style="width:36px;">#</th>
+          <th>{L['th_name']}</th>
+          <th class="c" style="width:92px;">{L['th_hs']}</th>
+          <th class="r" style="width:82px;">{L['th_qty']}</th>
+          <th class="r" style="width:86px;">{L['th_wt']}</th>
+          <th class="r" style="width:96px;">{L['th_up']}</th>
+          <th class="r" style="width:128px;">{L['th_sub']}</th>
+        </tr>
+      </thead>
+      <tbody>{rows_html}</tbody>
+    </table>
+
+    <div class="totals-wrap">
+      <div class="totals-box">
+        <div class="t-row"><span>{L['goods']}</span><span>¥ {calc['goods_cny']:,.2f}</span></div>
+        <div class="t-row"><span>{L['freight']}</span><span>¥ {calc['freight_cny']:,.2f}</span></div>
+        <div class="t-row"><span>{L['customs']}</span><span>¥ {calc['customs_cny']:,.2f}</span></div>
+        <div class="t-row"><span>{L['ins']}</span><span>¥ {calc['insurance_cny']:,.2f}</span></div>
+        <div class="t-row grand">
+          <span>{L['total']}</span>
+          <span style="text-align:right;">{fmt_f(calc['total_foreign'])}<div class="sub">折合人民币 ¥ {calc['total_cny']:,.2f}</div></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="fx-foot">💱 实时折算汇率：{fx_note}</div>
+
+    <div class="notes">
+      <h4>{L['notes']}</h4>
+      <div>{remarks}</div>
+    </div>
+
+    <div class="sigs">
+      <div class="sig-box">{L['sig_s']}<br/><br/>日期 Date：________________</div>
+      <div class="sig-box">{L['sig_b']}<br/><br/>日期 Date：________________</div>
+    </div>
+  </div>
+</body>
+</html>"""

@@ -296,6 +296,24 @@
             </div>
           </div>
 
+          <!-- v2.1.0: Interactive Live Khorgos Cross-Border Corridor Map (SVG) -->
+          <div id="corridorMapCard" class="card corridor-map-card">
+            <div class="card-head" style="margin-bottom:8px;">
+              <div>
+                <h2 class="card-title" data-i18n="secCorridorTitle">霍尔果斯中哈跨国物流走廊实时态势图（东 ➔ 西）</h2>
+                <p class="card-desc" data-i18n="secCorridorDesc">一图联动 CarGoRuqsat 排号指数、阿腾科里换装状态、沿线 4 节点实时气象与您当前在途发运票数（点击节点直达对应板块）</p>
+              </div>
+              <div id="corridorLegend" class="legend-strip">
+                <span class="lg"><i class="dot lv4"></i>畅通正常</span>
+                <span class="lg"><i class="dot lv2"></i>注意/繁忙</span>
+                <span class="lg"><i class="dot lv1"></i>拥堵/高危</span>
+              </div>
+            </div>
+            <div id="corridorMapSvgWrap" class="corridor-svg-wrap">
+              <div class="empty-box">正在绘制霍尔果斯走廊实时态势图...</div>
+            </div>
+          </div>
+
           <!-- Middle Row: CarGoRuqsat 60-day Matrix + Right Alerts/Milestones -->
           <div class="layout-main-side">
             <div class="card">
@@ -674,6 +692,7 @@
             <button class="seg-btn" data-psub="customs">3. 防漏单证 &amp; HS 编码</button>
             <button class="seg-btn" data-psub="phrases">4. 多语沟通模板</button>
             <button class="seg-btn" data-psub="load">5. 装箱配载与防超重</button>
+            <button class="seg-btn" data-psub="quote">6. 正式报价单 / 形式发票</button>
           </div>
 
           <div id="psub-compare" class="psub-pane active">
@@ -813,8 +832,9 @@
                     </div>
                   </label>
                 </div>
-                <div>
+                <div class="btn-group">
                   <button type="submit" class="btn btn-primary">重新核算落地成本与报价</button>
+                  <button type="button" id="btnTaxToQuote" class="btn btn-outline">带入生成正式 A4 报价单 →</button>
                 </div>
               </form>
               <div id="taxResultWrap" style="margin-top:14px;"></div>
@@ -914,6 +934,122 @@
               <div id="loadOptionsGrid" class="planner-grid"></div>
             </div>
           </div><!-- /psub-load -->
+
+          <!-- SUB-TAB 6: FORMAL COMMERCIAL QUOTATION / PROFORMA INVOICE GENERATOR (v2.1.0) -->
+          <div id="psub-quote" class="psub-pane">
+            <div class="layout-two-col">
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2 class="card-title">中哈跨境「正式报价单 / 形式发票 (PI)」一键生成器</h2>
+                    <p class="card-desc">自动接入中国银行实时牌价折算 USD / KZT / EUR / RUB，一键生成中俄、中英或纯中文 A4 可打印/存 PDF 正式单据</p>
+                  </div>
+                </div>
+                <form id="quoteForm" class="form-stack">
+                  <div class="form-three">
+                    <label class="field">
+                      <span>单据语言模板</span>
+                      <select id="qtLang" class="input">
+                        <option value="zh_ru">中俄双语（哈国/俄语区推荐）</option>
+                        <option value="zh_en">中英双语（国际通用 PI）</option>
+                        <option value="zh">纯中文正式报价单</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>客户结算币种</span>
+                      <select id="qtCurr" class="input">
+                        <option value="USD">USD 美元 ($)</option>
+                        <option value="KZT">KZT 哈萨克坚戈 (₸)</option>
+                        <option value="CNY">CNY 人民币 (¥)</option>
+                        <option value="EUR">EUR 欧元 (€)</option>
+                        <option value="RUB">RUB 卢布 (₽)</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>贸易术语 / 有效期(天)</span>
+                      <div style="display:flex;gap:6px;min-width:0;">
+                        <select id="qtIncoterm" class="input" style="min-width:0;flex:1.4;">
+                          <option value="DAP 阿拉木图">DAP 阿拉木图</option>
+                          <option value="DAP 霍尔果斯">DAP 霍尔果斯</option>
+                          <option value="DDP 完税交货">DDP 完税交货</option>
+                          <option value="EXW 霍尔果斯仓">EXW 霍尔果斯仓</option>
+                          <option value="FCA 乌鲁木齐/西安">FCA 集结中心</option>
+                        </select>
+                        <input id="qtValidDays" type="number" class="input" style="min-width:0;flex:0.6;" value="7" min="1" max="90" title="有效天数" />
+                      </div>
+                    </label>
+                  </div>
+                  <div class="form-two">
+                    <label class="field">
+                      <span>卖方 / 我司承运方名称</span>
+                      <input id="qtSeller" type="text" class="input" value="霍尔果斯丝路国际物流有限公司" required />
+                    </label>
+                    <label class="field">
+                      <span>买方 / 客户公司名称</span>
+                      <input id="qtBuyer" type="text" class="input" placeholder="如：ALMATY SILKWAY TRADE LLP" />
+                    </label>
+                  </div>
+                  <div class="form-two">
+                    <label class="field">
+                      <span>运输方式</span>
+                      <select id="qtMode" class="input">
+                        <option value="公路整车 (霍尔果斯-努尔饶尔)">公路整车 (霍尔果斯-努尔饶尔)</option>
+                        <option value="中欧/中亚班列 40HQ (阿腾科里换装)">中欧/中亚班列 40HQ (阿腾科里换装)</option>
+                        <option value="商品车笼车 / 国际汽运">商品车笼车 / 国际汽运</option>
+                        <option value="冷链温控绿通专车">冷链温控绿通专车</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>发运口岸 ➔ 目的城市</span>
+                      <input id="qtRoute" type="text" class="input" value="中国霍尔果斯口岸 ➔ 哈萨克斯坦阿拉木图" />
+                    </label>
+                  </div>
+
+                  <div style="border-top:1px solid var(--border);padding-top:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                      <strong style="font-size:12.5px;color:var(--text);">货物明细行（品名 / HS编码 / 数量 / 毛重kg / 人民币单价）</strong>
+                      <button type="button" id="btnAddQuoteItem" class="btn btn-outline btn-sm">+ 添加一行货物</button>
+                    </div>
+                    <div id="quoteItemsWrap" class="form-stack" style="gap:8px;"></div>
+                  </div>
+
+                  <div class="form-three">
+                    <label class="field">
+                      <span>跨境干线运费（元）</span>
+                      <input id="qtFreight" type="number" class="input" value="18000" min="0" step="any" />
+                    </label>
+                    <label class="field">
+                      <span>报关/清关杂费（元）</span>
+                      <input id="qtCustoms" type="number" class="input" value="3500" min="0" step="any" />
+                    </label>
+                    <label class="field">
+                      <span>货运保险费（元）</span>
+                      <input id="qtIns" type="number" class="input" value="500" min="0" step="any" />
+                    </label>
+                  </div>
+
+                  <label class="field">
+                    <span>交付条款与收款备注（留空自动填充标准中哈条款）</span>
+                    <textarea id="qtRemarks" rows="2" class="input" placeholder="如：定金30%锁定排号，货到霍尔果斯放行前结清尾款..."></textarea>
+                  </label>
+
+                  <div class="btn-group">
+                    <button type="submit" class="btn btn-primary">生成并打开 A4 打印版报价单 / PI</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2 class="card-title">历史对外报价单台账</h2>
+                    <p class="card-desc">自动留存本地 SQLite 并随全量 ZIP 打包导出（第 11 表），随时重打或另存 PDF</p>
+                  </div>
+                </div>
+                <div id="quoteHistoryList" class="notes-stack" style="max-height:540px;overflow-y:auto;"></div>
+              </div>
+            </div>
+          </div><!-- /psub-quote -->
         </section>
 
         <section id="panel-news" class="panel">
@@ -1009,12 +1145,13 @@
                 <h2 class="card-title">在途发运 &amp; 车队排号全生命周期进度看板</h2>
                 <p class="card-desc">登记正在出境的货车/班列，支持一键「推进下一节点」并生成发给客户的多语在途通报（同步导出至全量 ZIP）</p>
               </div>
-              <div class="seg-group" id="orderFilterTabs">
-                <button class="seg-btn active" data-of="active">进行中</button>
-                <button class="seg-btn" data-of="done">已签收</button>
-                <button class="seg-btn" data-of="all">全部发运</button>
+                <div class="seg-group" id="orderFilterTabs">
+                  <button class="seg-btn active" data-of="active">进行中</button>
+                  <button class="seg-btn" data-of="done">已签收</button>
+                  <button class="seg-btn" data-of="all">全部发运</button>
+                </div>
               </div>
-            </div>
+            <div id="orderFinanceStrip" class="order-fin-strip"></div>
             <form id="orderForm" class="form-stack" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--border);">
               <div class="planner-controls" style="margin-bottom:0;">
                 <label class="field">
@@ -1035,15 +1172,22 @@
                   <input id="ordClientCargo" type="text" class="input" placeholder="如：阿拉木图王总 · 光伏组件" />
                 </label>
                 <label class="field">
-                  <span>目的地 / 排号或ETA</span>
+                  <span>目的地 / ETA</span>
                   <div style="display:flex;gap:6px;min-width:0;">
                     <input id="ordDest" type="text" class="input" style="min-width:0;flex:1;" value="阿拉木图" placeholder="目的地" />
                     <input id="ordEta" type="text" class="input" style="min-width:0;flex:1;" placeholder="ETA如12/30" />
                   </div>
                 </label>
-                <div style="display:flex;align-items:flex-end;">
-                  <button type="submit" class="btn btn-primary" style="width:100%;">新建在途跟踪</button>
-                </div>
+                <label class="field">
+                  <span>运费报价 / 成本 (元，可选)</span>
+                  <div style="display:flex;gap:6px;min-width:0;">
+                    <input id="ordFreight" type="number" class="input" style="min-width:0;flex:1;" placeholder="报价¥" min="0" step="any" />
+                    <input id="ordCost" type="number" class="input" style="min-width:0;flex:1;" placeholder="成本¥" min="0" step="any" />
+                  </div>
+                </label>
+              </div>
+              <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+                <button type="submit" class="btn btn-primary">＋ 新建在途发运跟踪</button>
               </div>
             </form>
             <div id="ordersBoardList" class="notes-stack"></div>

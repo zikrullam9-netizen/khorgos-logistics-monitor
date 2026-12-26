@@ -1113,3 +1113,48 @@ html[dir="rtl"] .export-menu { right: auto; left: 0; }
 }
 .util-bar-fill.warn { background: #d92d20; }
 .util-bar-fill.ok { background: #0f8a5f; }
+
+/* v2.1.0: Interactive Live Corridor SVG Map, Order Financials & Quote Items */
+.corridor-map-card { margin-bottom: 16px; }
+.corridor-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--subtle-bg);
+  padding: 10px 8px 6px;
+}
+.corridor-svg {
+  width: 100%;
+  min-width: 780px;
+  height: auto;
+  display: block;
+}
+.corridor-node { cursor: pointer; transition: opacity 0.16s ease; }
+.corridor-node:hover { opacity: 0.88; }
+.order-fin-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.fin-tile {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--subtle-bg);
+}
+.fin-tile .ft-l { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+.fin-tile .ft-v { font-size: 17px; font-weight: 800; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.fin-tile .ft-s { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.quote-item-row {
+  display: grid;
+  grid-template-columns: 2fr 1.1fr 0.7fr 0.8fr 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+.quote-item-row .input { min-width: 0; }
+@media (max-width: 980px) {
+  .order-fin-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quote-item-row { grid-template-columns: 1fr 1fr; }
+}

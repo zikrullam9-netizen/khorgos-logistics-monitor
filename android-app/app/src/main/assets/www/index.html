@@ -358,6 +358,16 @@
       <div class="card">
         <div class="card-hd">
           <div>
+            <div class="card-t">中哈跨国走廊 4 节点实时态势（东 ➔ 西）</div>
+            <div class="card-sub">霍尔果斯 ➔ 努尔饶尔/阿腾科里 ➔ 阿拉木图全链路一图速览</div>
+          </div>
+        </div>
+        <div id="mCorridorChain" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
             <div class="card-t">中哈公路排号速览（未来14天）</div>
             <div class="card-sub">红=约满 · 橙=紧张 · 蓝=适中 · 绿=宽松 · 灰=休关</div>
           </div>
@@ -844,6 +854,22 @@
         </div>`;
 
       document.getElementById("mHomeQueue").innerHTML = renderPorts((d.ports || []).slice(0, 3), 14, false);
+      const chainEl = document.getElementById("mCorridorChain");
+      if (chainEl) {
+        const wN = d.weather_nodes || [];
+        const cNodes = [
+          { t: "霍尔果斯", s: `拥堵 ${p.congestion_index ?? '--'}`, m: `${kh.temp_c ?? '--'}°C`, c: (p.congestion_index || 0) >= 80 ? "var(--red)" : (p.congestion_index || 0) >= 55 ? "var(--amber)" : "var(--green)" },
+          { t: "努尔饶尔", s: `最早 ${p.first_100mrp_date || '--'}`, m: `${(wN[1]||{}).temp_c ?? '--'}°C`, c: (p.congestion_index || 0) >= 80 ? "var(--red)" : "var(--brand)" },
+          { t: "阿腾科里", s: r.transfer_label || "正常高效", m: "宽准轨换装", c: "var(--green)" },
+          { t: "阿拉木图", s: `${(wN[3]||wN[wN.length-1]||{}).weather_desc || '晴'}`, m: `${(wN[3]||wN[wN.length-1]||{}).temp_c ?? '--'}°C`, c: "var(--brand)" },
+        ];
+        chainEl.innerHTML = cNodes.map(n => `
+          <div style="border:1px solid var(--border);border-top:3px solid ${n.c};border-radius:10px;padding:7px 5px;text-align:center;background:var(--subtle);">
+            <div style="font-size:11.5px;font-weight:800;color:var(--text);">${esc(n.t)}</div>
+            <div style="font-size:10.5px;font-weight:700;color:${n.c};margin-top:2px;">${esc(n.s)}</div>
+            <div style="font-size:10px;color:var(--muted);margin-top:1px;">${esc(n.m)}</div>
+          </div>`).join("");
+      }
       document.getElementById("mFullQueue").innerHTML = renderPorts(d.ports || [], 30, true);
 
       const railTiles = `

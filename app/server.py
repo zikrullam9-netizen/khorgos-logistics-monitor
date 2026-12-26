@@ -21,9 +21,11 @@ from .analytics import (
     ORDER_STAGES,
     TAX_PRESETS,
     build_printable_report_html,
+    build_quote_document_html,
     calculate_container_load,
     calculate_landed_cost,
     compare_road_vs_rail,
+    compute_quote_totals,
     get_autostart_enabled,
     get_upcoming_holidays,
     set_autostart_enabled,
@@ -140,11 +142,32 @@ class OrderCreate(BaseModel):
     eta: str = ""
     stage_idx: int = 0
     freight_cny: float = 0.0
+    cost_cny: float = 0.0
     note: str = ""
 
 
 class OrderStagePatch(BaseModel):
-    stage_idx: int
+    stage_idx: int | None = None
+    eta: str | None = None
+    freight_cny: float | None = None
+    cost_cny: float | None = None
+    note: str | None = None
+
+
+class QuoteCreate(BaseModel):
+    lang: str = "zh_ru"
+    seller: str = "霍尔果斯丝路国际物流有限公司"
+    buyer: str = ""
+    incoterm: str = "DAP 阿拉木图"
+    mode: str = "公路整车 (霍尔果斯-努尔饶尔)"
+    route: str = "中国霍尔果斯口岸 ➔ 哈萨克斯坦阿拉木图"
+    currency: str = "USD"
+    valid_days: int = 7
+    freight_cny: float = 18000.0
+    customs_cny: float = 3500.0
+    insurance_cny: float = 500.0
+    remarks: str = ""
+    items: list[dict[str, Any]] = []
 
 
 class NoteCreate(BaseModel):
@@ -666,6 +689,7 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             eta=body.eta,
             stage_idx=body.stage_idx,
             freight_cny=body.freight_cny,
+            cost_cny=body.cost_cny,
             note=body.note,
         )
         engine.broadcast("order_updated", item)
@@ -673,7 +697,14 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
 
     @app.patch("/api/orders/{item_id}")
     async def api_patch_order(item_id: int, body: OrderStagePatch):
-        engine.db.update_order_stage(item_id, body.stage_idx)
+        engine.db.update_order_stage(
+            item_id,
+            stage_idx=body.stage_idx,
+            eta=body.eta,
+            freight_cny=body.freight_cny,
+            cost_cny=body.cost_cny,
+            note=body.note,
+        )
         engine.broadcast("order_updated", {"id": item_id, "stage_idx": body.stage_idx})
         return {"ok": True}
 
@@ -682,6 +713,47 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
         engine.db.delete_order(item_id)
         engine.broadcast("order_updated", {"id": item_id, "deleted": True})
         return {"ok": True}
+
+    @app.get("/api/quotes")
+    async def api_list_quotes():
+        return {"quotes": engine.db.list_quotes(limit=50)}
+
+    @app.post("/api/quotes")
+    async def api_create_quote(body: QuoteCreate):
+        from datetime import datetime
+        from .database import BJT
+        ov = engine.get_overview()
+        payload = body.model_dump()
+        calc = compute_quote_totals(ov, payload)
+        qno = f"KHQ-{datetime.now(BJT).strftime('%Y%m%d-%H%M%S')}"
+        saved = engine.db.add_quote(
+            quote_no=qno,
+            lang=body.lang,
+            seller=body.seller,
+            buyer=body.buyer or "中亚合作客户",
+            incoterm=body.incoterm,
+            mode=body.mode,
+            currency=calc["currency"],
+            total_cny=calc["total_cny"],
+            total_foreign=calc["total_foreign"],
+            payload=payload,
+        )
+        engine.broadcast("quote_updated", saved)
+        return {"ok": True, "quote": saved, "calc": calc, "print_url": f"/api/export/quote-html/{saved['id']}"}
+
+    @app.delete("/api/quotes/{item_id}")
+    async def api_delete_quote(item_id: int):
+        engine.db.delete_quote(item_id)
+        engine.broadcast("quote_updated", {"id": item_id, "deleted": True})
+        return {"ok": True}
+
+    @app.get("/api/export/quote-html/{item_id}")
+    async def api_export_quote_html(item_id: int):
+        q = engine.db.get_quote(item_id)
+        if not q:
+            return HTMLResponse("<h3>未找到该报价单记录</h3>", status_code=404)
+        ov = engine.get_overview()
+        return HTMLResponse(build_quote_document_html(ov, q.get("payload") or {}, quote_no=q["quote_no"]))
 
     @app.get("/api/system/backup")
     async def api_export_backup():

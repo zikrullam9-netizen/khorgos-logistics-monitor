@@ -260,6 +260,7 @@ function renderAll(ov) {
   renderRuntime(ov.runtime);
   renderPlainSummary(ov);
   renderKPIs(ov);
+  renderCorridorMap(ov);
   renderQueueMatrix(ov.queue);
   renderRailway(ov.railway, ov.rail_shipments || []);
   renderCommodities(ov.commodities, ov.custom_prices || []);
@@ -277,6 +278,7 @@ function renderAll(ov) {
   renderWatchRules(ov.watch_rules || []);
   renderContacts(ov.contacts || []);
   renderOrdersBoard(ov.active_orders || []);
+  renderQuoteHistory(ov.quote_history || []);
   refreshWatchTargetOptions();
   loadTrends();
 
@@ -2178,6 +2180,7 @@ document.querySelectorAll("#plannerSubTabs .seg-btn").forEach((btn) => {
     if (key === "tax") runLandedCostCalc();
     if (key === "customs" || key === "phrases") loadCustomsRef();
     if (key === "load") runLoadCalc();
+    if (key === "quote") initQuoteItemsIfEmpty();
   });
 });
 
@@ -2598,8 +2601,28 @@ let orderFilterMode = "active";
 
 function renderOrdersBoard(orders) {
   const box = $("ordersBoardList");
+  const strip = $("orderFinanceStrip");
+  const all = orders || [];
+
+  if (strip) {
+    const activeCnt = all.filter((o) => Number(o.stage_idx) < 5).length;
+    const customsCnt = all.filter((o) => Number(o.stage_idx) === 2 || Number(o.stage_idx) === 3).length;
+    const doneCnt = all.filter((o) => Number(o.stage_idx) >= 5).length;
+    const totalRev = all.reduce((s, o) => s + (Number(o.freight_cny) || 0), 0);
+    const totalCost = all.reduce((s, o) => s + (Number(o.cost_cny) || 0), 0);
+    const totalProfit = totalRev - totalCost;
+    const marginPct = totalRev > 0 ? ((totalProfit / totalRev) * 100).toFixed(1) : "0.0";
+    strip.innerHTML = `
+      <div class="fin-tile"><div class="ft-l">当前在途票数</div><div class="ft-v" style="color:var(--brand)">${activeCnt} 票</div><div class="ft-s">累计登记 ${all.length} 票</div></div>
+      <div class="fin-tile"><div class="ft-l">口岸查验 / 换装中</div><div class="ft-v" style="color:#d97706">${customsCnt} 票</div><div class="ft-s">中方放行与哈方清关</div></div>
+      <div class="fin-tile"><div class="ft-l">已签收完成</div><div class="ft-v" style="color:#0f8a5f">${doneCnt} 票</div><div class="ft-s">已闭环交付订单</div></div>
+      <div class="fin-tile"><div class="ft-l">台账运费总营收</div><div class="ft-v">¥${totalRev.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div><div class="ft-s">成本支出 ¥${totalCost.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div></div>
+      <div class="fin-tile"><div class="ft-l">预估总毛利 / 毛利率</div><div class="ft-v" style="color:${totalProfit >= 0 ? "#0f8a5f" : "#d92d20"}">¥${totalProfit.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}</div><div class="ft-s">综合毛利率 ${marginPct}%</div></div>
+    `;
+  }
+
   if (!box) return;
-  const filtered = (orders || []).filter((o) => {
+  const filtered = all.filter((o) => {
     if (orderFilterMode === "active") return Number(o.stage_idx) < 5;
     if (orderFilterMode === "done") return Number(o.stage_idx) >= 5;
     return true;
@@ -2612,6 +2635,11 @@ function renderOrdersBoard(orders) {
     .map((o) => {
       const idx = Math.max(0, Math.min(5, Number(o.stage_idx || 0)));
       const isDone = idx >= 5;
+      const rev = Number(o.freight_cny) || 0;
+      const cost = Number(o.cost_cny) || 0;
+      const finBadge = rev > 0
+        ? `<span class="status-pill ${rev - cost >= 0 ? "tag-low" : "tag-critical"}" style="margin-left:6px;">报价 ¥${rev.toLocaleString("zh-CN")}${cost > 0 ? ` · 毛利 ¥${(rev - cost).toLocaleString("zh-CN")}` : ""}</span>`
+        : "";
       const trackHtml = ORDER_STAGE_NAMES.map((sn, si) => {
         const cls = si < idx ? "done" : si === idx ? "current" : "";
         return `<div class="stage-step ${cls}" style="cursor:pointer;" title="点击切换至此阶段" onclick="setOrderStage(${o.id}, ${si})">${si + 1}.${sn}</div>`;
@@ -2624,6 +2652,7 @@ function renderOrdersBoard(orders) {
               <strong style="margin-left:6px;font-size:14px;color:var(--text);">${escapeHtml(o.ref_no)}</strong>
               <span style="margin-left:8px;font-size:12.5px;color:var(--text-sec);">${escapeHtml(o.client_name || o.cargo_desc || "")} ➔ ${escapeHtml(o.destination || "阿拉木图")}</span>
               ${o.eta ? `<span class="status-pill pill-neutral" style="margin-left:6px;">ETA: ${escapeHtml(o.eta)}</span>` : ""}
+              ${finBadge}
             </div>
             <div class="btn-group">
               ${!isDone ? `<button class="btn btn-primary btn-sm" onclick="setOrderStage(${o.id}, ${idx + 1})">推进下一节点 →</button>` : ""}
@@ -2659,15 +2688,237 @@ if ($("orderForm")) {
         client_name: $("ordClientCargo").value.trim(),
         destination: $("ordDest").value.trim() || "阿拉木图",
         eta: $("ordEta").value.trim(),
+        freight_cny: Number($("ordFreight")?.value) || 0,
+        cost_cny: Number($("ordCost")?.value) || 0,
       }),
     });
     $("ordRef").value = "";
     $("ordClientCargo").value = "";
     $("ordEta").value = "";
-    showToast("已新建在途跟踪", "点击进度条任意节点或「推进下一节点」即可更新状态");
+    if ($("ordFreight")) $("ordFreight").value = "";
+    if ($("ordCost")) $("ordCost").value = "";
+    showToast("已新建在途跟踪", "已计入经营汇总，点击节点可一键推进状态");
     loadOverview();
   });
 }
+
+// ---------- v2.1.0: Interactive Live Corridor SVG Map ----------
+function renderCorridorMap(ov) {
+  const wrap = $("corridorMapSvgWrap");
+  if (!wrap || !ov) return;
+  const p = ov.queue?.primary || {};
+  const cong = Number(p.congestion_index ?? 50);
+  const wNodes = ov.weather?.nodes || [];
+  const khW = wNodes[0] || {};
+  const nrW = wNodes[1] || {};
+  const alW = wNodes[3] || wNodes[wNodes.length - 1] || {};
+  const rail = ov.railway || {};
+  const tr = rail.transfer || {};
+  const activeOrders = (ov.active_orders || []).filter((o) => Number(o.stage_idx) < 5);
+
+  const colorByLevel = (lv) => (lv === "bad" ? "#d92d20" : lv === "warn" ? "#d97706" : "#0f8a5f");
+  const bgByLevel = (lv) => (lv === "bad" ? "#fef2f2" : lv === "warn" ? "#fffbeb" : "#ecfdf5");
+
+  const khLv = cong >= 80 || khW.risk_level === "critical" || khW.risk_level === "high" ? "bad" : cong >= 55 || khW.risk_level === "medium" ? "warn" : "ok";
+  const trLv = tr.level === "critical" || tr.level === "high" ? "bad" : tr.level === "medium" ? "warn" : "ok";
+  const alLv = alW.risk_level === "critical" || alW.risk_level === "high" ? "bad" : alW.risk_level === "medium" ? "warn" : "ok";
+
+  const cntPre = activeOrders.filter((o) => Number(o.stage_idx) <= 1).length;
+  const cntPort = activeOrders.filter((o) => Number(o.stage_idx) === 2).length;
+  const cntKzPort = activeOrders.filter((o) => Number(o.stage_idx) === 3).length;
+  const cntAbroad = activeOrders.filter((o) => Number(o.stage_idx) === 4).length;
+
+  const nodes = [
+    {
+      x: 110, title: "中国集结中心", sub: "乌鲁木齐 / 西安 / 义乌",
+      metric: `${rail.kpis?.routes_count || 91} 条班列干线`,
+      detail: cntPre ? `您的待发/排号：${cntPre} 票` : "日均开行约 25.2 列",
+      lv: "ok", tab: "railway",
+    },
+    {
+      x: 315, title: "霍尔果斯口岸 (中方)", sub: "公路排号 + 铁路准轨 1435mm",
+      metric: `排号拥堵 ${cong}/100 · ${khW.temp_c ?? "--"}°C`,
+      detail: cntPort ? `您的中方放行中：${cntPort} 票` : `最早约 ${p.first_100mrp_date || "--"}`,
+      lv: khLv, tab: "overview",
+    },
+    {
+      x: 520, title: "努尔饶尔 / 阿腾科里", sub: "哈方清关 + 1520mm 宽轨换装",
+      metric: `${tr.label || "换装高效"} · ${nrW.temp_c ?? "--"}°C`,
+      detail: cntKzPort ? `您的哈方清关中：${cntKzPort} 票` : "站距 14.3km · 全天候换装",
+      lv: trLv, tab: "railway",
+    },
+    {
+      x: 725, title: "阿拉木图枢纽", sub: "哈国第一大商贸分拨中心",
+      metric: `${alW.temp_c ?? "--"}°C ${alW.weather_desc || ""}`,
+      detail: cntAbroad ? `您的境外在途：${cntAbroad} 票` : "公路约 4-6 天 · 班列约 5 天",
+      lv: alLv, tab: "planner",
+    },
+    {
+      x: 930, title: "中亚 / 欧洲终端", sub: "塔什干 · 莫斯科 · 杜伊斯堡",
+      metric: `${rail.kpis?.countries_count || 18} 国 ${rail.kpis?.cities_count || 46} 城`,
+      detail: activeOrders.length ? `全线在途共 ${activeOrders.length} 票` : "中欧班列常态化稳定交付",
+      lv: "ok", tab: "notes",
+    },
+  ];
+
+  let linesSvg = "";
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i], b = nodes[i + 1];
+    const stroke = colorByLevel(b.lv);
+    linesSvg += `<line x1="${a.x + 86}" y1="68" x2="${b.x - 86}" y2="68" stroke="${stroke}" stroke-width="3" stroke-dasharray="${i === 1 ? "6,4" : "none"}" opacity="0.65"/>`;
+    linesSvg += `<polygon points="${b.x - 86},68 ${b.x - 94},63 ${b.x - 94},73" fill="${stroke}" opacity="0.8"/>`;
+  }
+
+  const cardsSvg = nodes.map((n, idx) => {
+    const c = colorByLevel(n.lv);
+    const bg = bgByLevel(n.lv);
+    const bx = n.x - 86;
+    return `
+      <g class="corridor-node" onclick="switchTab('${n.tab}')">
+        <rect x="${bx}" y="14" width="172" height="108" rx="12" fill="var(--card-bg)" stroke="${c}" stroke-width="1.8"/>
+        <rect x="${bx + 10}" y="22" width="152" height="22" rx="6" fill="${bg}"/>
+        <circle cx="${bx + 22}" cy="33" r="4.5" fill="${c}"/>
+        <text x="${bx + 32}" y="37" font-size="11.5" font-weight="800" fill="${c}">${idx + 1}. ${escapeHtml(n.title)}</text>
+        <text x="${n.x}" y="58" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">${escapeHtml(n.sub)}</text>
+        <text x="${n.x}" y="81" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--text)">${escapeHtml(n.metric)}</text>
+        <text x="${n.x}" y="104" text-anchor="middle" font-size="11" font-weight="600" fill="var(--brand)">${escapeHtml(n.detail)}</text>
+      </g>`;
+  }).join("");
+
+  wrap.innerHTML = `<svg class="corridor-svg" viewBox="0 0 1040 136" xmlns="http://www.w3.org/2000/svg">${linesSvg}${cardsSvg}</svg>`;
+}
+
+// ---------- v2.1.0: Formal Commercial Quotation / Proforma Invoice Generator ----------
+function addQuoteItemRow(preset = {}) {
+  const wrap = $("quoteItemsWrap");
+  if (!wrap) return;
+  const row = document.createElement("div");
+  row.className = "quote-item-row";
+  row.innerHTML = `
+    <input type="text" class="input qi-name" placeholder="货物品名 (如: 光伏组件 550W)" value="${escapeHtml(preset.name || "")}" required />
+    <input type="text" class="input qi-hs" placeholder="HS编码 (如: 854143)" value="${escapeHtml(preset.hs_code || "")}" />
+    <input type="number" class="input qi-qty" placeholder="数量" value="${preset.qty ?? 100}" min="0" step="any" />
+    <input type="number" class="input qi-wt" placeholder="毛重kg" value="${preset.weight_kg ?? 18000}" min="0" step="any" />
+    <input type="number" class="input qi-price" placeholder="单价(元)" value="${preset.unit_price_cny ?? 2000}" min="0" step="any" />
+    <button type="button" class="link-btn" style="color:var(--red)" onclick="this.parentElement.remove()">删</button>
+  `;
+  wrap.appendChild(row);
+}
+
+function initQuoteItemsIfEmpty() {
+  const wrap = $("quoteItemsWrap");
+  if (wrap && wrap.children.length === 0) {
+    addQuoteItemRow({ name: "光伏组件 / 机电设备 (40HQ整柜)", hs_code: "85414300", qty: 100, weight_kg: 18500, unit_price_cny: 2000 });
+  }
+}
+
+if ($("btnAddQuoteItem")) {
+  $("btnAddQuoteItem").addEventListener("click", () => addQuoteItemRow({ qty: 1, weight_kg: 1000, unit_price_cny: 0 }));
+}
+
+if ($("btnTaxToQuote")) {
+  $("btnTaxToQuote").addEventListener("click", () => {
+    const gVal = Number($("txGoodsVal")?.value) || 200000;
+    const fr = Number($("txFreight")?.value) || 18000;
+    const ins = Number($("txInsurance")?.value) || 500;
+    const brk = Number($("txBroker")?.value) || 3500;
+    const tons = Number($("txTons")?.value) || 20;
+    const presetTxt = $("txPreset")?.selectedOptions?.[0]?.textContent || "跨境贸易货物";
+    if ($("qtFreight")) $("qtFreight").value = fr;
+    if ($("qtCustoms")) $("qtCustoms").value = brk;
+    if ($("qtIns")) $("qtIns").value = ins;
+    const wrap = $("quoteItemsWrap");
+    if (wrap) {
+      wrap.innerHTML = "";
+      addQuoteItemRow({ name: presetTxt.split("（")[0].trim(), hs_code: "", qty: tons, weight_kg: tons * 1000, unit_price_cny: Math.round(gVal / Math.max(1, tons)) });
+    }
+    const qBtn = document.querySelector('#plannerSubTabs button[data-psub="quote"]');
+    if (qBtn) qBtn.click();
+    showToast("已带入关税核算数据", "可直接填写买方公司名并点击生成 A4 正式报价单");
+  });
+}
+
+if ($("quoteForm")) {
+  initQuoteItemsIfEmpty();
+  $("quoteForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const items = [];
+    document.querySelectorAll("#quoteItemsWrap .quote-item-row").forEach((r) => {
+      const name = r.querySelector(".qi-name")?.value.trim();
+      if (!name) return;
+      items.push({
+        name,
+        hs_code: r.querySelector(".qi-hs")?.value.trim() || "",
+        qty: Number(r.querySelector(".qi-qty")?.value) || 1,
+        unit: "件/吨",
+        weight_kg: Number(r.querySelector(".qi-wt")?.value) || 0,
+        unit_price_cny: Number(r.querySelector(".qi-price")?.value) || 0,
+      });
+    });
+    const res = await fetchJSON("/api/quotes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lang: $("qtLang").value,
+        currency: $("qtCurr").value,
+        incoterm: $("qtIncoterm").value,
+        valid_days: Number($("qtValidDays").value) || 7,
+        seller: $("qtSeller").value.trim(),
+        buyer: $("qtBuyer").value.trim() || "ALMATY PARTNER LLP",
+        mode: $("qtMode").value,
+        route: $("qtRoute").value.trim(),
+        freight_cny: Number($("qtFreight").value) || 0,
+        customs_cny: Number($("qtCustoms").value) || 0,
+        insurance_cny: Number($("qtIns").value) || 0,
+        remarks: $("qtRemarks").value.trim(),
+        items,
+      }),
+    });
+    if (res.ok && res.print_url) {
+      window.open(res.print_url, "_blank");
+      showToast("正式报价单已生成", `单号 ${res.quote.quote_no} 已存档并打开 A4 打印预览`);
+      loadOverview();
+    }
+  });
+}
+
+function renderQuoteHistory(quotes) {
+  const box = $("quoteHistoryList");
+  if (!box) return;
+  if (!quotes || !quotes.length) {
+    box.innerHTML = '<div class="empty-box">暂无历史报价单，在左侧填写并点击生成即可自动归档</div>';
+    return;
+  }
+  const langLabel = { zh_ru: "中俄双语", zh_en: "中英双语", zh: "纯中文" };
+  box.innerHTML = quotes
+    .map(
+      (q) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <span class="status-pill pill-blue">${escapeHtml(langLabel[q.lang] || q.lang)}</span>
+            <strong style="margin-left:6px;color:var(--text);">${escapeHtml(q.quote_no)}</strong>
+          </div>
+          <div class="btn-group">
+            <a class="btn btn-primary btn-sm" href="/api/export/quote-html/${q.id}" target="_blank">打开 A4 打印</a>
+            <button class="link-btn" style="color:var(--red)" onclick="deleteQuote(${q.id})">删除</button>
+          </div>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-sec);margin-top:5px;">
+          客户：<strong>${escapeHtml(q.buyer)}</strong> · ${escapeHtml(q.incoterm)} · ${escapeHtml(q.mode)}
+        </div>
+        <div style="font-size:12px;color:var(--brand);font-weight:700;margin-top:3px;">
+          总价：${escapeHtml(q.currency)} ${Number(q.total_foreign).toLocaleString("zh-CN")}（折合 ¥${Number(q.total_cny).toLocaleString("zh-CN")}）
+          <span style="color:var(--text-muted);font-weight:400;margin-left:8px;">${escapeHtml((q.created_at || "").slice(0, 16))}</span>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+window.deleteQuote = async (id) => {
+  await fetchJSON(`/api/quotes/${id}`, { method: "DELETE" });
+  loadOverview();
+};
 
 window.setOrderStage = async (id, stageIdx) => {
   await fetchJSON(`/api/orders/${id}`, {
@@ -2777,7 +3028,7 @@ function connectSSE() {
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated" || msg.type === "contact_updated" || msg.type === "order_updated") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated" || msg.type === "contact_updated" || msg.type === "order_updated" || msg.type === "quote_updated") {
         loadOverview();
         if (state.activeTab === "wechat") loadWechatStatus();
       }

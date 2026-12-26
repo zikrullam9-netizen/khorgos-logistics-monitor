@@ -205,10 +205,30 @@ class Database:
                     eta TEXT DEFAULT '',
                     stage_idx INTEGER NOT NULL DEFAULT 0,
                     freight_cny REAL DEFAULT 0,
+                    cost_cny REAL DEFAULT 0,
                     note TEXT DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS quote_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    quote_no TEXT NOT NULL,
+                    lang TEXT NOT NULL DEFAULT 'zh_ru',
+                    seller TEXT DEFAULT '',
+                    buyer TEXT DEFAULT '',
+                    incoterm TEXT DEFAULT 'DAP 阿拉木图',
+                    mode TEXT DEFAULT '公路整车',
+                    currency TEXT DEFAULT 'USD',
+                    total_cny REAL DEFAULT 0,
+                    total_foreign REAL DEFAULT 0,
+                    payload_json TEXT NOT NULL
                 );
                 """
             )
+            # Safe column migration for pre-v2.1 databases
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(active_orders)").fetchall()}
+            if "cost_cny" not in cols:
+                conn.execute("ALTER TABLE active_orders ADD COLUMN cost_cny REAL DEFAULT 0")
             # Ensure defaults exist
             for key, val in DEFAULT_SETTINGS.items():
                 conn.execute(
@@ -987,6 +1007,7 @@ class Database:
         eta: str = "",
         stage_idx: int = 0,
         freight_cny: float = 0.0,
+        cost_cny: float = 0.0,
         note: str = "",
     ) -> dict[str, Any]:
         ts = now_bjt_iso()
@@ -995,8 +1016,8 @@ class Database:
             cur = conn.execute(
                 """
                 INSERT INTO active_orders
-                (updated_at, ref_no, mode, client_name, cargo_desc, destination, slot_date, eta, stage_idx, freight_cny, note)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (updated_at, ref_no, mode, client_name, cargo_desc, destination, slot_date, eta, stage_idx, freight_cny, cost_cny, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ts,
@@ -1009,6 +1030,7 @@ class Database:
                     eta.strip(),
                     stage_idx,
                     float(freight_cny or 0.0),
+                    float(cost_cny or 0.0),
                     note.strip(),
                 ),
             )
@@ -1024,25 +1046,121 @@ class Database:
                 "eta": eta.strip(),
                 "stage_idx": stage_idx,
                 "freight_cny": float(freight_cny or 0.0),
+                "cost_cny": float(cost_cny or 0.0),
                 "note": note.strip(),
             }
 
-    def update_order_stage(self, item_id: int, stage_idx: int) -> None:
-        stage_idx = max(0, min(5, int(stage_idx)))
+    def update_order_stage(
+        self,
+        item_id: int,
+        stage_idx: int | None = None,
+        eta: str | None = None,
+        freight_cny: float | None = None,
+        cost_cny: float | None = None,
+        note: str | None = None,
+    ) -> None:
+        sets = ["updated_at = ?"]
+        vals: list[Any] = [now_bjt_iso()]
+        if stage_idx is not None:
+            sets.append("stage_idx = ?")
+            vals.append(max(0, min(5, int(stage_idx))))
+        if eta is not None:
+            sets.append("eta = ?")
+            vals.append(eta.strip())
+        if freight_cny is not None:
+            sets.append("freight_cny = ?")
+            vals.append(float(freight_cny or 0.0))
+        if cost_cny is not None:
+            sets.append("cost_cny = ?")
+            vals.append(float(cost_cny or 0.0))
+        if note is not None:
+            sets.append("note = ?")
+            vals.append(note.strip())
+        vals.append(item_id)
         with self._lock, self._connect() as conn:
-            conn.execute(
-                "UPDATE active_orders SET stage_idx = ?, updated_at = ? WHERE id = ?",
-                (stage_idx, now_bjt_iso(), item_id),
-            )
+            conn.execute(f"UPDATE active_orders SET {', '.join(sets)} WHERE id = ?", vals)
 
     def delete_order(self, item_id: int) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM active_orders WHERE id = ?", (item_id,))
 
-    # ---------- Full Personal Data Backup & Restore (v2.0.0) ----------
+    # ---------- Commercial Quote & Proforma Invoice History (v2.1.0) ----------
+    def list_quotes(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM quote_history ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["payload"] = json.loads(d.get("payload_json") or "{}")
+                except Exception:
+                    d["payload"] = {}
+                out.append(d)
+            return out
+
+    def get_quote(self, item_id: int) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM quote_history WHERE id = ?", (item_id,)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            try:
+                d["payload"] = json.loads(d.get("payload_json") or "{}")
+            except Exception:
+                d["payload"] = {}
+            return d
+
+    def add_quote(
+        self,
+        quote_no: str,
+        lang: str,
+        seller: str,
+        buyer: str,
+        incoterm: str,
+        mode: str,
+        currency: str,
+        total_cny: float,
+        total_foreign: float,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        ts = now_bjt_iso()
+        pjson = json.dumps(payload, ensure_ascii=False)
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO quote_history
+                (created_at, quote_no, lang, seller, buyer, incoterm, mode, currency, total_cny, total_foreign, payload_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ts, quote_no.strip(), lang.strip(), seller.strip(), buyer.strip(),
+                    incoterm.strip(), mode.strip(), currency.strip(),
+                    round(float(total_cny or 0.0), 2), round(float(total_foreign or 0.0), 2), pjson,
+                ),
+            )
+            return {
+                "id": cur.lastrowid,
+                "created_at": ts,
+                "quote_no": quote_no.strip(),
+                "lang": lang.strip(),
+                "seller": seller.strip(),
+                "buyer": buyer.strip(),
+                "incoterm": incoterm.strip(),
+                "mode": mode.strip(),
+                "currency": currency.strip(),
+                "total_cny": round(float(total_cny or 0.0), 2),
+                "total_foreign": round(float(total_foreign or 0.0), 2),
+                "payload": payload,
+            }
+
+    def delete_quote(self, item_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM quote_history WHERE id = ?", (item_id,))
+
+    # ---------- Full Personal Data Backup & Restore (v2.1.0) ----------
     def export_personal_backup(self) -> dict[str, Any]:
         return {
-            "schema_version": "2.0.0",
+            "schema_version": "2.1.0",
             "exported_at": now_bjt_iso(),
             "edition": config.EDITION,
             "settings": self.get_settings(),
@@ -1052,10 +1170,11 @@ class Database:
             "active_orders": self.list_orders(),
             "dispatch_notes": self.list_notes(limit=500),
             "contacts": self.list_contacts(),
+            "quote_history": self.list_quotes(limit=200),
         }
 
     def import_personal_backup(self, data: dict[str, Any]) -> dict[str, Any]:
-        restored = {"settings": 0, "watch_rules": 0, "custom_prices": 0, "rail_shipments": 0, "active_orders": 0, "dispatch_notes": 0, "contacts": 0}
+        restored = {"settings": 0, "watch_rules": 0, "custom_prices": 0, "rail_shipments": 0, "active_orders": 0, "dispatch_notes": 0, "contacts": 0, "quote_history": 0}
         if isinstance(data.get("settings"), dict):
             clean_set = {k: v for k, v in data["settings"].items() if not str(k).startswith("__meta_")}
             if clean_set:
@@ -1081,7 +1200,7 @@ class Database:
                 pass
         for o in data.get("active_orders") or []:
             try:
-                self.add_order(o.get("ref_no", ""), o.get("mode", "公路整车"), o.get("client_name", ""), o.get("cargo_desc", ""), o.get("destination", "阿拉木图"), o.get("slot_date", ""), o.get("eta", ""), int(o.get("stage_idx", 0)), float(o.get("freight_cny", 0)), o.get("note", ""))
+                self.add_order(o.get("ref_no", ""), o.get("mode", "公路整车"), o.get("client_name", ""), o.get("cargo_desc", ""), o.get("destination", "阿拉木图"), o.get("slot_date", ""), o.get("eta", ""), int(o.get("stage_idx", 0)), float(o.get("freight_cny", 0)), float(o.get("cost_cny", 0)), o.get("note", ""))
                 restored["active_orders"] += 1
             except Exception:
                 pass
@@ -1097,6 +1216,14 @@ class Database:
                 if c.get("name"):
                     self.add_contact(c["name"], c.get("role", "跨境车队"), c.get("port_focus", "霍尔果斯"), c.get("phone", ""), c.get("im_handle", ""), c.get("note", ""))
                     restored["contacts"] += 1
+            except Exception:
+                pass
+        for q in data.get("quote_history") or []:
+            try:
+                if q.get("quote_no"):
+                    pl = q.get("payload") if isinstance(q.get("payload"), dict) else {}
+                    self.add_quote(q["quote_no"], q.get("lang", "zh_ru"), q.get("seller", ""), q.get("buyer", ""), q.get("incoterm", "DAP 阿拉木图"), q.get("mode", "公路整车"), q.get("currency", "USD"), float(q.get("total_cny", 0)), float(q.get("total_foreign", 0)), pl)
+                    restored["quote_history"] += 1
             except Exception:
                 pass
         return {"ok": True, "restored": restored}
