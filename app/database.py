@@ -192,6 +192,21 @@ class Database:
                     im_handle TEXT DEFAULT '',
                     note TEXT DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS active_orders (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    updated_at TEXT NOT NULL,
+                    ref_no TEXT NOT NULL,
+                    mode TEXT NOT NULL DEFAULT '公路整车',
+                    client_name TEXT DEFAULT '',
+                    cargo_desc TEXT DEFAULT '',
+                    destination TEXT DEFAULT '阿拉木图',
+                    slot_date TEXT DEFAULT '',
+                    eta TEXT DEFAULT '',
+                    stage_idx INTEGER NOT NULL DEFAULT 0,
+                    freight_cny REAL DEFAULT 0,
+                    note TEXT DEFAULT ''
+                );
                 """
             )
             # Ensure defaults exist
@@ -954,3 +969,134 @@ class Database:
     def delete_contact(self, item_id: int) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM partner_contacts WHERE id = ?", (item_id,))
+
+    # ---------- Active Orders & Truck/Rail Pipeline (v2.0.0) ----------
+    def list_orders(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM active_orders ORDER BY stage_idx ASC, id DESC LIMIT 200").fetchall()
+            return [dict(r) for r in rows]
+
+    def add_order(
+        self,
+        ref_no: str,
+        mode: str = "公路整车",
+        client_name: str = "",
+        cargo_desc: str = "",
+        destination: str = "阿拉木图",
+        slot_date: str = "",
+        eta: str = "",
+        stage_idx: int = 0,
+        freight_cny: float = 0.0,
+        note: str = "",
+    ) -> dict[str, Any]:
+        ts = now_bjt_iso()
+        stage_idx = max(0, min(5, int(stage_idx)))
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO active_orders
+                (updated_at, ref_no, mode, client_name, cargo_desc, destination, slot_date, eta, stage_idx, freight_cny, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ts,
+                    ref_no.strip(),
+                    mode.strip(),
+                    client_name.strip(),
+                    cargo_desc.strip(),
+                    destination.strip(),
+                    slot_date.strip(),
+                    eta.strip(),
+                    stage_idx,
+                    float(freight_cny or 0.0),
+                    note.strip(),
+                ),
+            )
+            return {
+                "id": cur.lastrowid,
+                "updated_at": ts,
+                "ref_no": ref_no.strip(),
+                "mode": mode.strip(),
+                "client_name": client_name.strip(),
+                "cargo_desc": cargo_desc.strip(),
+                "destination": destination.strip(),
+                "slot_date": slot_date.strip(),
+                "eta": eta.strip(),
+                "stage_idx": stage_idx,
+                "freight_cny": float(freight_cny or 0.0),
+                "note": note.strip(),
+            }
+
+    def update_order_stage(self, item_id: int, stage_idx: int) -> None:
+        stage_idx = max(0, min(5, int(stage_idx)))
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE active_orders SET stage_idx = ?, updated_at = ? WHERE id = ?",
+                (stage_idx, now_bjt_iso(), item_id),
+            )
+
+    def delete_order(self, item_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM active_orders WHERE id = ?", (item_id,))
+
+    # ---------- Full Personal Data Backup & Restore (v2.0.0) ----------
+    def export_personal_backup(self) -> dict[str, Any]:
+        return {
+            "schema_version": "2.0.0",
+            "exported_at": now_bjt_iso(),
+            "edition": config.EDITION,
+            "settings": self.get_settings(),
+            "watch_rules": self.list_watch_rules(),
+            "custom_prices": self.list_custom_prices(),
+            "rail_shipments": self.list_rail_shipments(),
+            "active_orders": self.list_orders(),
+            "dispatch_notes": self.list_notes(limit=500),
+            "contacts": self.list_contacts(),
+        }
+
+    def import_personal_backup(self, data: dict[str, Any]) -> dict[str, Any]:
+        restored = {"settings": 0, "watch_rules": 0, "custom_prices": 0, "rail_shipments": 0, "active_orders": 0, "dispatch_notes": 0, "contacts": 0}
+        if isinstance(data.get("settings"), dict):
+            clean_set = {k: v for k, v in data["settings"].items() if not str(k).startswith("__meta_")}
+            if clean_set:
+                self.update_settings(clean_set)
+                restored["settings"] = len(clean_set)
+        for r in data.get("watch_rules") or []:
+            try:
+                self.add_watch_rule(r.get("rule_type", "fx"), r.get("target", "KZT"), r.get("operator", ">="), float(r.get("threshold", 0)), r.get("extra", ""), r.get("label", ""))
+                restored["watch_rules"] += 1
+            except Exception:
+                pass
+        for cp in data.get("custom_prices") or []:
+            try:
+                self.add_custom_price(cp.get("name", ""), cp.get("direction", "export"), cp.get("category", "general"), float(cp.get("price", 0)), cp.get("currency", "CNY"), cp.get("unit", "元/吨"), cp.get("terms", "DAP 霍尔果斯"), cp.get("note", ""))
+                restored["custom_prices"] += 1
+            except Exception:
+                pass
+        for rs in data.get("rail_shipments") or []:
+            try:
+                self.add_rail_shipment(rs.get("container_no", ""), rs.get("route_name", ""), rs.get("cargo_desc", ""), rs.get("stage", "已发运"), rs.get("eta", ""), rs.get("note", ""))
+                restored["rail_shipments"] += 1
+            except Exception:
+                pass
+        for o in data.get("active_orders") or []:
+            try:
+                self.add_order(o.get("ref_no", ""), o.get("mode", "公路整车"), o.get("client_name", ""), o.get("cargo_desc", ""), o.get("destination", "阿拉木图"), o.get("slot_date", ""), o.get("eta", ""), int(o.get("stage_idx", 0)), float(o.get("freight_cny", 0)), o.get("note", ""))
+                restored["active_orders"] += 1
+            except Exception:
+                pass
+        for n in data.get("dispatch_notes") or []:
+            try:
+                if n.get("content"):
+                    self.add_note(n["content"], n.get("author", "一线调度"), n.get("tag", "现场通报"))
+                    restored["dispatch_notes"] += 1
+            except Exception:
+                pass
+        for c in data.get("contacts") or []:
+            try:
+                if c.get("name"):
+                    self.add_contact(c["name"], c.get("role", "跨境车队"), c.get("port_focus", "霍尔果斯"), c.get("phone", ""), c.get("im_handle", ""), c.get("note", ""))
+                    restored["contacts"] += 1
+            except Exception:
+                pass
+        return {"ok": True, "restored": restored}

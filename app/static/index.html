@@ -672,7 +672,8 @@
             <button class="seg-btn active" data-psub="compare">1. 公铁成本对比 &amp; 节假日</button>
             <button class="seg-btn" data-psub="tax">2. 关税与落地报价核算</button>
             <button class="seg-btn" data-psub="customs">3. 防漏单证 &amp; HS 编码</button>
-            <button class="seg-btn" data-psub="phrases">4. 多语沟通模板一键复制</button>
+            <button class="seg-btn" data-psub="phrases">4. 多语沟通模板</button>
+            <button class="seg-btn" data-psub="load">5. 装箱配载与防超重</button>
           </div>
 
           <div id="psub-compare" class="psub-pane active">
@@ -874,6 +875,45 @@
               <div id="phrasesList" class="notes-stack"></div>
             </div>
           </div><!-- /psub-phrases -->
+
+          <!-- SUB-TAB 5: CONTAINER / TRUCK LOAD & KZ HIGHWAY OVERWEIGHT CALCULATOR -->
+          <div id="psub-load" class="psub-pane">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中哈跨境「智能装箱配载 &amp; 哈国公路防超重」测算器</h2>
+                  <p class="card-desc">输入单箱尺寸、单箱毛重与总箱数，自动核算 20GP / 40HQ / 13.5m 跨境挂车装载量、计费重，并预警哈国 22 吨轴重红线</p>
+                </div>
+              </div>
+              <form id="loadCalcForm" class="planner-controls" style="margin-bottom:12px;">
+                <label class="field">
+                  <span>单箱长 (cm)</span>
+                  <input id="ldL" type="number" class="input" value="60" min="5" step="any" />
+                </label>
+                <label class="field">
+                  <span>单箱宽 (cm)</span>
+                  <input id="ldW" type="number" class="input" value="40" min="5" step="any" />
+                </label>
+                <label class="field">
+                  <span>单箱高 (cm)</span>
+                  <input id="ldH" type="number" class="input" value="45" min="5" step="any" />
+                </label>
+                <label class="field">
+                  <span>单箱毛重 (kg) / 总箱数</span>
+                  <div style="display:flex;gap:6px;min-width:0;">
+                    <input id="ldKg" type="number" class="input" style="min-width:0;flex:1;" value="24" min="0.1" step="any" title="单箱毛重kg" />
+                    <input id="ldCount" type="number" class="input" style="min-width:0;flex:1;" value="320" min="1" step="1" title="总箱数" />
+                  </div>
+                </label>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="submit" class="btn btn-primary" style="width:100%;">核算装箱与限重</button>
+                </div>
+              </form>
+              <div id="loadSummaryBanner" class="planner-recommend hidden"></div>
+              <div id="loadStatsBar" class="tax-kpi-grid" style="margin-bottom:14px;"></div>
+              <div id="loadOptionsGrid" class="planner-grid"></div>
+            </div>
+          </div><!-- /psub-load -->
         </section>
 
         <section id="panel-news" class="panel">
@@ -960,8 +1000,55 @@
           </div>
         </section>
 
-        <!-- TAB 4: DISPATCH NOTES -->
+        <!-- TAB 4: DISPATCH NOTES, ACTIVE ORDERS PIPELINE & PARTNER CONTACTS -->
         <section id="panel-notes" class="panel">
+          <!-- v2.0.0: Active Shipment & Truck/Rail 6-Stage Pipeline Board -->
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">在途发运 &amp; 车队排号全生命周期进度看板</h2>
+                <p class="card-desc">登记正在出境的货车/班列，支持一键「推进下一节点」并生成发给客户的多语在途通报（同步导出至全量 ZIP）</p>
+              </div>
+              <div class="seg-group" id="orderFilterTabs">
+                <button class="seg-btn active" data-of="active">进行中</button>
+                <button class="seg-btn" data-of="done">已签收</button>
+                <button class="seg-btn" data-of="all">全部发运</button>
+              </div>
+            </div>
+            <form id="orderForm" class="form-stack" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--border);">
+              <div class="planner-controls" style="margin-bottom:0;">
+                <label class="field">
+                  <span>车牌号 / 集装箱号</span>
+                  <input id="ordRef" type="text" class="input" placeholder="如：新F·88612 / MSKU9070323" required />
+                </label>
+                <label class="field">
+                  <span>运输方式</span>
+                  <select id="ordMode" class="input">
+                    <option value="公路整车">公路整车</option>
+                    <option value="中欧/中亚班列">中欧/中亚班列</option>
+                    <option value="商品车专运">商品车专运</option>
+                    <option value="冷链绿通">冷链绿通</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>客户 / 货物品名</span>
+                  <input id="ordClientCargo" type="text" class="input" placeholder="如：阿拉木图王总 · 光伏组件" />
+                </label>
+                <label class="field">
+                  <span>目的地 / 排号或ETA</span>
+                  <div style="display:flex;gap:6px;min-width:0;">
+                    <input id="ordDest" type="text" class="input" style="min-width:0;flex:1;" value="阿拉木图" placeholder="目的地" />
+                    <input id="ordEta" type="text" class="input" style="min-width:0;flex:1;" placeholder="ETA如12/30" />
+                  </div>
+                </label>
+                <div style="display:flex;align-items:flex-end;">
+                  <button type="submit" class="btn btn-primary" style="width:100%;">新建在途跟踪</button>
+                </div>
+              </div>
+            </form>
+            <div id="ordersBoardList" class="notes-stack"></div>
+          </div>
+
           <div class="layout-two-col">
             <div class="card">
               <div class="card-head">
@@ -1348,6 +1435,11 @@
                     <button type="button" id="btnPruneDb" class="btn btn-outline btn-sm">立即清理瘦身</button>
                     <button type="button" id="btnExportZipSettings" class="btn btn-primary btn-sm">导出全量数据包 (.zip)</button>
                   </div>
+                </div>
+                <div class="btn-group" style="flex-wrap:wrap;">
+                  <button type="button" id="btnBackupJson" class="btn btn-outline btn-sm">💾 一键备份个人台账 (.json)</button>
+                  <button type="button" id="btnRestoreJson" class="btn btn-outline btn-sm">📂 从备份文件恢复导入</button>
+                  <input id="restoreFileInput" type="file" accept=".json" class="hidden" />
                 </div>
                 <div id="dbStatsText" style="font-size:12px;color:var(--text-muted);">正在读取本地数据库统计...</div>
               </div>

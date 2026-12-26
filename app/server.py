@@ -18,8 +18,10 @@ from .analytics import (
     DESTINATIONS,
     KHORGOS_HS_CODES,
     MULTILANG_PHRASES,
+    ORDER_STAGES,
     TAX_PRESETS,
     build_printable_report_html,
+    calculate_container_load,
     calculate_landed_cost,
     compare_road_vs_rail,
     get_autostart_enabled,
@@ -118,6 +120,31 @@ class ContactCreate(BaseModel):
     phone: str = ""
     im_handle: str = ""
     note: str = ""
+
+
+class LoadCalcReq(BaseModel):
+    box_l_cm: float = 60.0
+    box_w_cm: float = 40.0
+    box_h_cm: float = 45.0
+    box_kg: float = 24.0
+    box_count: int = 320
+
+
+class OrderCreate(BaseModel):
+    ref_no: str
+    mode: str = "公路整车"
+    client_name: str = ""
+    cargo_desc: str = ""
+    destination: str = "阿拉木图"
+    slot_date: str = ""
+    eta: str = ""
+    stage_idx: int = 0
+    freight_cny: float = 0.0
+    note: str = ""
+
+
+class OrderStagePatch(BaseModel):
+    stage_idx: int
 
 
 class NoteCreate(BaseModel):
@@ -610,6 +637,71 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
         engine.db.delete_contact(item_id)
         engine.broadcast("contact_updated", {"id": item_id, "deleted": True})
         return {"ok": True}
+
+    @app.post("/api/tools/container-load")
+    async def api_container_load(body: LoadCalcReq):
+        return calculate_container_load(
+            box_l_cm=body.box_l_cm,
+            box_w_cm=body.box_w_cm,
+            box_h_cm=body.box_h_cm,
+            box_kg=body.box_kg,
+            box_count=body.box_count,
+        )
+
+    @app.get("/api/orders")
+    async def api_list_orders():
+        return {"orders": engine.db.list_orders(), "stages": ORDER_STAGES}
+
+    @app.post("/api/orders")
+    async def api_add_order(body: OrderCreate):
+        if not body.ref_no.strip():
+            return JSONResponse({"error": "车牌号或箱号不能为空"}, status_code=400)
+        item = engine.db.add_order(
+            ref_no=body.ref_no,
+            mode=body.mode,
+            client_name=body.client_name,
+            cargo_desc=body.cargo_desc,
+            destination=body.destination,
+            slot_date=body.slot_date,
+            eta=body.eta,
+            stage_idx=body.stage_idx,
+            freight_cny=body.freight_cny,
+            note=body.note,
+        )
+        engine.broadcast("order_updated", item)
+        return {"ok": True, "order": item}
+
+    @app.patch("/api/orders/{item_id}")
+    async def api_patch_order(item_id: int, body: OrderStagePatch):
+        engine.db.update_order_stage(item_id, body.stage_idx)
+        engine.broadcast("order_updated", {"id": item_id, "stage_idx": body.stage_idx})
+        return {"ok": True}
+
+    @app.delete("/api/orders/{item_id}")
+    async def api_delete_order(item_id: int):
+        engine.db.delete_order(item_id)
+        engine.broadcast("order_updated", {"id": item_id, "deleted": True})
+        return {"ok": True}
+
+    @app.get("/api/system/backup")
+    async def api_export_backup():
+        payload = engine.db.export_personal_backup()
+        raw = json.dumps(payload, ensure_ascii=False, indent=2)
+        fname = f"霍尔果斯物流监控_个人台账备份_{payload['exported_at'][:10]}.json"
+        headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"}
+        return PlainTextResponse(raw, media_type="application/json; charset=utf-8", headers=headers)
+
+    @app.post("/api/system/restore")
+    async def api_restore_backup(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"ok": False, "error": "备份文件格式无效，请上传本程序导出的 JSON 备份文件"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"ok": False, "error": "备份内容必须为 JSON 对象"}, status_code=400)
+        res = engine.db.import_personal_backup(body)
+        engine.broadcast("data_updated", {"reason": "backup_restored"})
+        return res
 
     @app.get("/api/watch-rules")
     async def api_list_watch_rules():

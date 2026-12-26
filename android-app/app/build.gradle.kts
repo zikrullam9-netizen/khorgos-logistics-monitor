@@ -11,8 +11,8 @@ android {
         applicationId = "com.khorgos.monitor"
         minSdk = 24
         targetSdk = 34
-        versionCode = 150
-        versionName = "1.5.0"
+        versionCode = 200
+        versionName = "2.0.0"
     }
 
     signingConfigs {

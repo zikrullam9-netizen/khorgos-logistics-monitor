@@ -870,3 +870,105 @@ MULTILANG_PHRASES: list[dict[str, str]] = [
         "en": "Heads-up: Upcoming CN/KZ public holidays may close or restrict Khorgos road checkpoint. Please prepare cargo, lock queue slots, and pre-declare early.",
     },
 ]
+
+
+# =============================================================================
+# 9. 中哈跨境「智能装箱配载 & 哈萨克斯坦公路防超重测算器」 (v2.0.0)
+# =============================================================================
+VEHICLE_SPECS: list[dict[str, Any]] = [
+    {"id": "20gp", "name": "20GP 铁路/海运小柜", "inner_l_cm": 589, "inner_w_cm": 235, "inner_h_cm": 239, "max_vol_m3": 28.0, "max_kg": 21500, "kz_road_limit_kg": 21500, "note": "适合钢材、矿产、化工树脂等重货（铁路/公铁联运）"},
+    {"id": "40gp", "name": "40GP 标准干货柜", "inner_l_cm": 1203, "inner_w_cm": 235, "inner_h_cm": 239, "max_vol_m3": 58.0, "max_kg": 26000, "kz_road_limit_kg": 22000, "note": "普货标准大柜；走哈国公路建议净重控在 22 吨内防超轴重"},
+    {"id": "40hq", "name": "40HQ 高柜（中欧班列主力）", "inner_l_cm": 1203, "inner_w_cm": 235, "inner_h_cm": 269, "max_vol_m3": 68.0, "max_kg": 26200, "kz_road_limit_kg": 22000, "note": "电商百货、家电、光伏组件首选；走铁路最高可装 26.2 吨"},
+    {"id": "truck_135", "name": "13.5m 跨境高栏/厢式挂车", "inner_l_cm": 1350, "inner_w_cm": 245, "inner_h_cm": 270, "max_vol_m3": 86.0, "max_kg": 22000, "kz_road_limit_kg": 22000, "note": "霍尔果斯公路主力车型；哈方地磅严查轴重，强烈建议 ≤ 22 吨"},
+    {"id": "cold_135", "name": "13.5m 跨境冷链温控车", "inner_l_cm": 1320, "inner_w_cm": 240, "inner_h_cm": 250, "max_vol_m3": 74.0, "max_kg": 20000, "kz_road_limit_kg": 20000, "note": "新疆鲜苹果/果蔬/冷链肉类绿通专用，需预留风道间隙"},
+]
+
+ORDER_STAGES: list[str] = [
+    "待排号",
+    "已约CarGoRuqsat/订舱",
+    "中方报关放行",
+    "哈方清关/阿腾科里换装",
+    "境外在途",
+    "已签收完成",
+]
+
+
+def calculate_container_load(
+    box_l_cm: float = 60.0,
+    box_w_cm: float = 40.0,
+    box_h_cm: float = 45.0,
+    box_kg: float = 24.0,
+    box_count: int = 320,
+) -> dict[str, Any]:
+    """Calculate exact loading capacity, utilization %, chargeable weight, and KZ highway overweight alerts."""
+    bl = max(5.0, float(box_l_cm or 60.0))
+    bw = max(5.0, float(box_w_cm or 40.0))
+    bh = max(5.0, float(box_h_cm or 45.0))
+    bkg = max(0.1, float(box_kg or 24.0))
+    cnt = max(1, int(box_count or 1))
+
+    unit_vol_m3 = (bl * bw * bh) / 1_000_000.0
+    total_vol_m3 = round(unit_vol_m3 * cnt, 2)
+    total_kg = round(bkg * cnt, 1)
+    total_tons = round(total_kg / 1000.0, 2)
+    # Standard cross-border LTL volumetric conversion: 1 CBM = 333 kg (1:3)
+    vol_weight_kg = round(total_vol_m3 * 333.0, 1)
+    chargeable_kg = max(total_kg, vol_weight_kg)
+    cargo_density = round(total_kg / total_vol_m3, 1) if total_vol_m3 > 0 else 0.0
+    cargo_nature = "重货（按实重计费）" if total_kg >= vol_weight_kg else "泡货 / 轻抛货（按体积重计费）"
+
+    options: list[dict[str, Any]] = []
+    for sp in VEHICLE_SPECS:
+        # Check both horizontal orientations (L along length vs W along length)
+        fit_a = int(sp["inner_l_cm"] // bl) * int(sp["inner_w_cm"] // bw) * int(sp["inner_h_cm"] // bh)
+        fit_b = int(sp["inner_l_cm"] // bw) * int(sp["inner_w_cm"] // bl) * int(sp["inner_h_cm"] // bh)
+        max_by_space = max(fit_a, fit_b, 1)
+        # Apply realistic 92% practical packing efficiency cap
+        max_by_vol = max(1, int(sp["max_vol_m3"] / unit_vol_m3))
+        max_by_geom = min(max_by_space, max_by_vol)
+        max_by_weight = max(1, int(sp["max_kg"] // bkg))
+        max_boxes_per_unit = min(max_by_geom, max_by_weight)
+
+        units_needed = (cnt + max_boxes_per_unit - 1) // max_boxes_per_unit
+        avg_vol_per_unit = total_vol_m3 / units_needed
+        avg_kg_per_unit = total_kg / units_needed
+        vol_util = min(100.0, round((avg_vol_per_unit / sp["max_vol_m3"]) * 100.0, 1))
+        wt_util = min(100.0, round((avg_kg_per_unit / sp["max_kg"]) * 100.0, 1))
+
+        kz_overweight = avg_kg_per_unit > sp["kz_road_limit_kg"]
+        limit_reason = "受载重限制（重货）" if max_by_weight < max_by_geom else "受容积限制（轻泡货）"
+        options.append({
+            "id": sp["id"],
+            "name": sp["name"],
+            "max_boxes_per_unit": max_boxes_per_unit,
+            "units_needed": units_needed,
+            "vol_util_pct": vol_util,
+            "wt_util_pct": wt_util,
+            "avg_tons_per_unit": round(avg_kg_per_unit / 1000.0, 2),
+            "kz_overweight": kz_overweight,
+            "kz_warning": "⚠ 超过哈萨克斯坦公路 22 吨建议限重，走公路易触发地磅罚款，建议走中欧班列或分车！" if kz_overweight else "✓ 符合哈国公路载重安全范围",
+            "limit_reason": limit_reason,
+            "note": sp["note"],
+            "recommended": False,
+        })
+
+    # Pick fewest units needed with highest combined utilization and no KZ overweight
+    best = min(options, key=lambda x: (x["units_needed"], 1 if x["kz_overweight"] else 0, -(x["vol_util_pct"] + x["wt_util_pct"])))
+    best["recommended"] = True
+
+    return {
+        "box_dim_cm": f"{bl:g} × {bw:g} × {bh:g} cm",
+        "box_kg": bkg,
+        "box_count": cnt,
+        "unit_vol_m3": round(unit_vol_m3, 4),
+        "total_vol_m3": total_vol_m3,
+        "total_kg": total_kg,
+        "total_tons": total_tons,
+        "vol_weight_kg": vol_weight_kg,
+        "chargeable_kg": chargeable_kg,
+        "cargo_density": cargo_density,
+        "cargo_nature": cargo_nature,
+        "recommended_name": best["name"],
+        "recommended_summary": f"共 {cnt} 箱（{total_vol_m3} m³ / {total_tons} 吨，{cargo_nature}），最推荐【{best['name']}】：需 {best['units_needed']} 台/柜（单柜最多装 {best['max_boxes_per_unit']} 箱，容积率 {best['vol_util_pct']}% · 载重率 {best['wt_util_pct']}%）。",
+        "options": options,
+    }

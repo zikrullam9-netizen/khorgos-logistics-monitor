@@ -646,6 +646,7 @@ class MonitorEngine:
             "db_stats": self.db.get_db_stats(),
             "watch_rules": self.db.list_watch_rules(),
             "contacts": self.db.list_contacts(),
+            "active_orders": self.db.list_orders(),
         }
 
     def build_markdown_brief(self) -> tuple[str, str]:
@@ -914,6 +915,22 @@ class MonitorEngine:
                 [
                     [c["updated_at"], c["name"], c["role"], c["port_focus"], c["phone"], c["im_handle"], c["note"]]
                     for c in self.db.list_contacts()
+                ],
+            )
+            # 10. Active Orders & Truck/Rail Pipeline
+            from .analytics import ORDER_STAGES
+            write_csv(
+                zf,
+                "10_在途发运与车队排号台账.csv",
+                ["更新时间", "车牌/箱号", "运输方式", "客户名称", "货物品名", "目的地", "排号日期", "预计到达(ETA)", "当前进度节点", "预估运费(元)", "备注"],
+                [
+                    [
+                        o["updated_at"], o["ref_no"], o["mode"], o["client_name"], o["cargo_desc"],
+                        o["destination"], o["slot_date"], o["eta"],
+                        ORDER_STAGES[o["stage_idx"]] if 0 <= o["stage_idx"] < len(ORDER_STAGES) else str(o["stage_idx"]),
+                        o["freight_cny"], o["note"],
+                    ]
+                    for o in self.db.list_orders()
                 ],
             )
 

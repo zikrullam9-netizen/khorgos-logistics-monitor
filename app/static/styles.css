@@ -1067,3 +1067,49 @@ html[dir="rtl"] .export-menu { right: auto; left: 0; }
   cursor: pointer;
 }
 .export-menu-item:hover { background: var(--brand-soft); color: var(--brand); }
+
+
+/* ---------- v2.0.0: 6-Stage Shipment Pipeline & Load Progress Bars ---------- */
+.stage-track {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 8px;
+}
+.stage-step {
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  background: var(--subtle-bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-step.done {
+  background: #ecfdf5;
+  border-color: #bbf7d0;
+  color: #0f8a5f;
+}
+.stage-step.current {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+.util-bar-bg {
+  height: 7px;
+  border-radius: 99px;
+  background: var(--border);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.util-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--brand);
+}
+.util-bar-fill.warn { background: #d92d20; }
+.util-bar-fill.ok { background: #0f8a5f; }

@@ -135,6 +135,7 @@ class KhorgosDataEngine(private val context: Context) {
             out.put("latest_news", news)
             out.put("wechat_articles", JSONArray())
             out.put("executive_summary", summaryArr)
+            out.put("holidays", buildUpcomingHolidays())
 
             val resultStr = out.toString()
             saveCachedSnapshot(resultStr)
@@ -808,5 +809,84 @@ class KhorgosDataEngine(private val context: Context) {
     private fun fallbackComm(prev: JSONObject?): JSONObject = JSONObject().apply {
         put("items", prev?.optJSONArray("all_commodities") ?: JSONArray())
         put("meta", prev?.optJSONObject("commodities_meta") ?: JSONObject())
+    }
+
+    private fun buildUpcomingHolidays(): JSONObject {
+        val tz = TimeZone.getTimeZone("GMT+8")
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+        val todayStr = fmt.format(Date())
+        val todayMs = fmt.parse(todayStr)?.time ?: System.currentTimeMillis()
+        val dayMs = 86_400_000L
+
+        data class Hol(val start: String, val end: String, val side: String, val name: String, val impact: String, val advice: String)
+        val list = listOf(
+            Hol("2026-12-16", "2026-12-17", "哈方", "哈萨克斯坦独立日", "closed", "哈方努尔饶尔公路口岸节日期间可能调整通关或暂停查验，铁路班列正常换装；请提前 5 天锁定排号。"),
+            Hol("2027-01-01", "2027-01-02", "中哈双方", "元旦假期", "closed", "中哈双边法定假日，公路口岸通常会安排闭关或缩减通关时段，请避开 1月1日–2日发车。"),
+            Hol("2027-02-06", "2027-02-12", "中方", "中国春节假期", "closed", "春节前 10 天为霍尔果斯全年排号最高峰，公路口岸初一至初三惯例闭关，急货建议提前 2 周走铁路班列或分流。"),
+            Hol("2027-03-08", "2027-03-08", "哈方", "哈国国际妇女节", "busy", "哈萨克斯坦法定公休日，公路通关窗口可能缩短，建议提前确认哈方清关代理值班安排。"),
+            Hol("2027-03-21", "2027-03-23", "哈方", "哈萨克斯坦纳吾鲁孜节 (Nauryz)", "closed", "哈萨克斯坦最重要传统新年连休 3–5 天，哈方海关/仓库/银行普遍休假，公路口岸极易压车，务必提前清关。"),
+            Hol("2027-05-01", "2027-05-05", "中哈双方", "五一劳动节 / 哈国民族团结日", "closed", "中哈双方假期重叠（含5月7日哈国保卫者日、5月9日胜利日），5月上旬公路排号极度紧张，建议提前锁定。"),
+            Hol("2027-06-09", "2027-06-09", "中方", "中国端午节", "busy", "中方公路口岸可能安排单日闭关或限时通关，铁路班列正常开行。"),
+            Hol("2027-07-06", "2027-07-06", "哈方", "哈萨克斯坦首都日", "busy", "哈方法定假日，阿斯塔纳/阿拉木图收货仓与海关代理可能休假。"),
+            Hol("2027-08-30", "2027-08-30", "哈方", "哈萨克斯坦宪法日", "busy", "哈方法定假日，请提前核对哈方收货与换装计划。"),
+            Hol("2027-09-15", "2027-09-15", "中方", "中国中秋节", "busy", "中方传统节日，公路口岸可能单日调整放行节奏，建议提前申报。"),
+            Hol("2027-10-01", "2027-10-07", "中方", "中国国庆黄金周", "closed", "国庆前一周公路排号激增、10月1日–3日公路口岸惯例闭关，中欧班列常态化不停运。"),
+            Hol("2027-10-25", "2027-10-25", "哈方", "哈萨克斯坦共和国日", "closed", "哈方重要国庆假日，哈方公路海关与口岸机构放假，请注意错峰发运。"),
+            Hol("2027-12-16", "2027-12-17", "哈方", "哈萨克斯坦独立日", "closed", "哈方法定长假，叠加年底备货高峰，建议提前 7 天预约 CarGoRuqsat 排号或改走中欧班列。"),
+            Hol("2028-01-01", "2028-01-02", "中哈双方", "2028 年元旦假期", "closed", "中哈双边元旦休关，公路请提前发运，铁路班列正常换装。"),
+            Hol("2028-01-26", "2028-02-01", "中方", "2028 年中国春节", "closed", "春节前排号高峰，公路初一至初三惯例闭关，大宗货物建议提前走铁路。")
+        )
+
+        var topBanner: JSONObject? = null
+        val upcomingArr = JSONArray()
+        for (h in list) {
+            val sMs = fmt.parse(h.start)?.time ?: continue
+            val eMs = fmt.parse(h.end)?.time ?: continue
+            if (eMs < todayMs) continue
+            val daysUntil = ((sMs - todayMs) / dayMs).toInt()
+            val ongoing = todayMs in sMs..eMs
+            upcomingArr.put(JSONObject().apply {
+                put("date", h.start)
+                put("end", h.end)
+                put("side", h.side)
+                put("name", h.name)
+                put("impact", h.impact)
+                put("advice", h.advice)
+                put("days_until", max(0, daysUntil))
+                put("is_ongoing", ongoing)
+            })
+            if (topBanner == null) {
+                topBanner = when {
+                    ongoing -> JSONObject().apply {
+                        put("level", "red")
+                        put("title", "正在假期中：${h.name}（${h.side}，${h.start} 至 ${h.end}）")
+                        put("advice", h.advice)
+                        put("days_until", 0)
+                    }
+                    daysUntil <= 7 -> JSONObject().apply {
+                        put("level", if (h.impact == "closed") "red" else "amber")
+                        put("title", "口岸假期预警：距离「${h.name}（${h.side}）」仅剩 $daysUntil 天（${h.start}）")
+                        put("advice", h.advice)
+                        put("days_until", daysUntil)
+                    }
+                    daysUntil <= 21 -> JSONObject().apply {
+                        put("level", "amber")
+                        put("title", "近期口岸假期提示：${daysUntil} 天后为「${h.name}（${h.side}，${h.start}）」")
+                        put("advice", h.advice)
+                        put("days_until", daysUntil)
+                    }
+                    else -> JSONObject().apply {
+                        put("level", "blue")
+                        put("title", "下一个中哈口岸假期：${h.name}（${h.side}，${h.start}，还有 $daysUntil 天）")
+                        put("advice", h.advice)
+                        put("days_until", daysUntil)
+                    }
+                }
+            }
+        }
+        return JSONObject().apply {
+            put("banner", topBanner)
+            put("upcoming", upcomingArr)
+        }
     }
 }

@@ -276,6 +276,7 @@ function renderAll(ov) {
   renderDbStats(ov.db_stats || null);
   renderWatchRules(ov.watch_rules || []);
   renderContacts(ov.contacts || []);
+  renderOrdersBoard(ov.active_orders || []);
   refreshWatchTargetOptions();
   loadTrends();
 
@@ -2176,6 +2177,7 @@ document.querySelectorAll("#plannerSubTabs .seg-btn").forEach((btn) => {
     document.querySelectorAll(".psub-pane").forEach((p) => p.classList.toggle("active", p.id === `psub-${key}`));
     if (key === "tax") runLandedCostCalc();
     if (key === "customs" || key === "phrases") loadCustomsRef();
+    if (key === "load") runLoadCalc();
   });
 });
 
@@ -2518,6 +2520,209 @@ if ($("globalSearchInput")) {
   $("globalSearchInput").addEventListener("input", (e) => runGlobalSearch(e.target.value));
 }
 
+// ---------- v2.0.0: Container/Truck Load & KZ Overweight Calculator ----------
+async function runLoadCalc() {
+  const grid = $("loadOptionsGrid");
+  const banner = $("loadSummaryBanner");
+  const stats = $("loadStatsBar");
+  if (!grid) return;
+  try {
+    const res = await fetchJSON("/api/tools/container-load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        box_l_cm: Number($("ldL")?.value) || 60,
+        box_w_cm: Number($("ldW")?.value) || 40,
+        box_h_cm: Number($("ldH")?.value) || 45,
+        box_kg: Number($("ldKg")?.value) || 24,
+        box_count: Number($("ldCount")?.value) || 320,
+      }),
+    });
+    if (banner) {
+      banner.classList.remove("hidden");
+      banner.textContent = res.recommended_summary;
+    }
+    if (stats) {
+      stats.innerHTML = `
+        <div class="tax-kpi"><div class="tax-kpi-l">货物总体积</div><div class="tax-kpi-v">${res.total_vol_m3} m³</div><div style="font-size:11px;color:var(--text-muted)">单箱 ${res.unit_vol_m3} m³ (${res.box_dim_cm})</div></div>
+        <div class="tax-kpi"><div class="tax-kpi-l">货物总毛重</div><div class="tax-kpi-v">${res.total_tons} 吨</div><div style="font-size:11px;color:var(--text-muted)">${Number(res.total_kg).toLocaleString("zh-CN")} kg</div></div>
+        <div class="tax-kpi"><div class="tax-kpi-l">拼箱计费重 (1:333)</div><div class="tax-kpi-v" style="color:var(--brand)">${Number(res.chargeable_kg).toLocaleString("zh-CN")} kg</div><div style="font-size:11px;color:var(--text-muted)">体积重 ${Number(res.vol_weight_kg).toLocaleString("zh-CN")} kg</div></div>
+        <div class="tax-kpi"><div class="tax-kpi-l">货物属性 / 密度</div><div class="tax-kpi-v" style="font-size:16px;color:#0f8a5f">${escapeHtml(res.cargo_nature)}</div><div style="font-size:11px;color:var(--text-muted)">密度约 ${res.cargo_density} kg/m³</div></div>
+      `;
+    }
+    grid.innerHTML = (res.options || [])
+      .map(
+        (o) => `
+        <div class="plan-card ${o.recommended ? "recommended" : ""}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="font-size:14.5px;color:var(--text);">${escapeHtml(o.name)}</strong>
+            <span class="status-pill ${o.recommended ? "pill-blue" : o.kz_overweight ? "tag-critical" : "pill-neutral"}">${o.recommended ? "★ 最优推荐" : o.kz_overweight ? "超重预警" : `需 ${o.units_needed} 台/柜`}</span>
+          </div>
+          <div class="plan-kpi-row">
+            <div>
+              <div class="plan-kpi-lbl">所需车辆/柜数</div>
+              <div class="plan-kpi-val" style="color:var(--brand);">${o.units_needed} <span style="font-size:12px;">台/柜</span></div>
+            </div>
+            <div>
+              <div class="plan-kpi-lbl">单台最多装 / 均重</div>
+              <div class="plan-kpi-val" style="font-size:17px;">${o.max_boxes_per_unit} 箱 · ${o.avg_tons_per_unit}t</div>
+            </div>
+          </div>
+          <div style="font-size:12px;">
+            <div style="display:flex;justify-content:space-between;"><span>容积利用率</span><strong>${o.vol_util_pct}%</strong></div>
+            <div class="util-bar-bg"><div class="util-bar-fill" style="width:${o.vol_util_pct}%"></div></div>
+          </div>
+          <div style="font-size:12px;">
+            <div style="display:flex;justify-content:space-between;"><span>载重利用率（${escapeHtml(o.limit_reason)}）</span><strong>${o.wt_util_pct}%</strong></div>
+            <div class="util-bar-bg"><div class="util-bar-fill ${o.kz_overweight ? "warn" : "ok"}" style="width:${o.wt_util_pct}%"></div></div>
+          </div>
+          <div style="font-size:12px;font-weight:700;color:${o.kz_overweight ? "#d92d20" : "#0f8a5f"};">${escapeHtml(o.kz_warning)}</div>
+          <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(o.note)}</div>
+        </div>`
+      )
+      .join("");
+  } catch (err) {
+    grid.innerHTML = '<div class="empty-box">测算失败，请检查尺寸与重量输入</div>';
+  }
+}
+if ($("loadCalcForm")) {
+  $("loadCalcForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    runLoadCalc();
+  });
+}
+
+// ---------- v2.0.0: 6-Stage Active Orders Pipeline Board ----------
+const ORDER_STAGE_NAMES = ["待排号", "已约排号/订舱", "中方放行", "哈方清关/换装", "境外在途", "已签收"];
+let orderFilterMode = "active";
+
+function renderOrdersBoard(orders) {
+  const box = $("ordersBoardList");
+  if (!box) return;
+  const filtered = (orders || []).filter((o) => {
+    if (orderFilterMode === "active") return Number(o.stage_idx) < 5;
+    if (orderFilterMode === "done") return Number(o.stage_idx) >= 5;
+    return true;
+  });
+  if (!filtered.length) {
+    box.innerHTML = '<div class="empty-box">暂无符合条件的在途发运单，可在上方录入车牌号或集装箱号一键追踪</div>';
+    return;
+  }
+  box.innerHTML = filtered
+    .map((o) => {
+      const idx = Math.max(0, Math.min(5, Number(o.stage_idx || 0)));
+      const isDone = idx >= 5;
+      const trackHtml = ORDER_STAGE_NAMES.map((sn, si) => {
+        const cls = si < idx ? "done" : si === idx ? "current" : "";
+        return `<div class="stage-step ${cls}" style="cursor:pointer;" title="点击切换至此阶段" onclick="setOrderStage(${o.id}, ${si})">${si + 1}.${sn}</div>`;
+      }).join("");
+      return `
+        <div class="note-item">
+          <div class="note-top">
+            <div>
+              <span class="status-pill ${isDone ? "tag-low" : "pill-blue"}">${escapeHtml(o.mode)}</span>
+              <strong style="margin-left:6px;font-size:14px;color:var(--text);">${escapeHtml(o.ref_no)}</strong>
+              <span style="margin-left:8px;font-size:12.5px;color:var(--text-sec);">${escapeHtml(o.client_name || o.cargo_desc || "")} ➔ ${escapeHtml(o.destination || "阿拉木图")}</span>
+              ${o.eta ? `<span class="status-pill pill-neutral" style="margin-left:6px;">ETA: ${escapeHtml(o.eta)}</span>` : ""}
+            </div>
+            <div class="btn-group">
+              ${!isDone ? `<button class="btn btn-primary btn-sm" onclick="setOrderStage(${o.id}, ${idx + 1})">推进下一节点 →</button>` : ""}
+              <button class="btn btn-outline btn-sm" onclick="copyOrderClientNotice(${o.id})">复制发客户</button>
+              <button class="link-btn" style="color:var(--red)" onclick="deleteOrder(${o.id})">删除</button>
+            </div>
+          </div>
+          <div class="stage-track">${trackHtml}</div>
+        </div>`;
+    })
+    .join("");
+}
+
+document.querySelectorAll("#orderFilterTabs .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#orderFilterTabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    orderFilterMode = btn.dataset.of;
+    renderOrdersBoard(state.overview?.active_orders || []);
+  });
+});
+
+if ($("orderForm")) {
+  $("orderForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ref_no = $("ordRef").value.trim();
+    if (!ref_no) return;
+    await fetchJSON("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ref_no,
+        mode: $("ordMode").value,
+        client_name: $("ordClientCargo").value.trim(),
+        destination: $("ordDest").value.trim() || "阿拉木图",
+        eta: $("ordEta").value.trim(),
+      }),
+    });
+    $("ordRef").value = "";
+    $("ordClientCargo").value = "";
+    $("ordEta").value = "";
+    showToast("已新建在途跟踪", "点击进度条任意节点或「推进下一节点」即可更新状态");
+    loadOverview();
+  });
+}
+
+window.setOrderStage = async (id, stageIdx) => {
+  await fetchJSON(`/api/orders/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stage_idx: stageIdx }),
+  });
+  loadOverview();
+};
+window.deleteOrder = async (id) => {
+  await fetchJSON(`/api/orders/${id}`, { method: "DELETE" });
+  loadOverview();
+};
+window.copyOrderClientNotice = async (id) => {
+  const o = (state.overview?.active_orders || []).find((x) => x.id === id);
+  if (!o) return;
+  const stName = ORDER_STAGE_NAMES[o.stage_idx] || "在途";
+  const txt = `【霍尔果斯跨境发运进度通报】\n车牌/箱号：${o.ref_no}（${o.mode}）\n路线：霍尔果斯 ➔ ${o.destination}\n当前进度：${stName}${o.eta ? `\n预计到达(ETA)：${o.eta}` : ""}\n---\nСтатус груза (${o.ref_no}): ${stName}. Направление: Хоргос ➔ ${o.destination}.`;
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast("已复制客户进度通报", "含中文+俄语双语状态，可直接粘贴发送");
+  } catch (_) {}
+};
+
+// ---------- v2.0.0: Personal Backup & Restore JSON ----------
+if ($("btnBackupJson")) {
+  $("btnBackupJson").addEventListener("click", () => {
+    window.open("/api/system/backup", "_blank");
+    showToast("正在导出个人台账备份", "已打包设置、盯盘规则、自维护报价、在途订单、调度记录与通讯录 (.json)");
+  });
+}
+if ($("btnRestoreJson") && $("restoreFileInput")) {
+  $("btnRestoreJson").addEventListener("click", () => $("restoreFileInput").click());
+  $("restoreFileInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await fetchJSON("/api/system/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed),
+      });
+      const r = res.restored || {};
+      showToast("备份恢复成功", `已恢复：设置 ${r.settings || 0} 项、盯盘 ${r.watch_rules || 0} 条、在途单 ${r.active_orders || 0} 条、通讯录 ${r.contacts || 0} 条`);
+      loadOverview();
+    } catch (err) {
+      showToast("恢复失败", "请确认选择的是本程序导出的合法 JSON 备份文件", "high");
+    } finally {
+      e.target.value = "";
+    }
+  });
+}
+
 // ---------- Actions ----------
 $("btnRefresh").addEventListener("click", async () => {
   await fetchJSON("/api/refresh", { method: "POST" });
@@ -2572,7 +2777,7 @@ function connectSSE() {
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated" || msg.type === "contact_updated") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated" || msg.type === "contact_updated" || msg.type === "order_updated") {
         loadOverview();
         if (state.activeTab === "wechat") loadWechatStatus();
       }
