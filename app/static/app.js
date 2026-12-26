@@ -23,10 +23,10 @@ const CAT_LABELS = {
 };
 
 const COMM_CAT_LABELS = {
-  metals: { zh: "金属矿产", en: "Metals", ru: "Металлы", kk: "Металл" },
-  energy: { zh: "能源化工", en: "Energy/Chem", ru: "Энергия", kk: "Энергия" },
-  industry: { zh: "新能源/基建", en: "EV/Steel", ru: "Сталь/Литий", kk: "Өнеркәсіп" },
-  agri: { zh: "粮油农副", en: "Agri-Food", ru: "Агро", kk: "Агро" },
+  metals: { zh: "金属矿产", en: "Metals", ru: "Металлы", kk: "Металл", kk_arab: "مەتال", ug: "مېتال" },
+  energy: { zh: "能源化工", en: "Energy/Chem", ru: "Энергия", kk: "Энергия", kk_arab: "ەنەرگيا", ug: "ئېنېرگىيە" },
+  industry: { zh: "新能源/基建", en: "EV/Steel", ru: "Сталь/Литий", kk: "Өнеркәсіп", kk_arab: "ونەركاسىپ", ug: "سانائەت" },
+  agri: { zh: "粮油农副", en: "Agri-Food", ru: "Агро", kk: "Агро", kk_arab: "اگرو", ug: "يېزا ئىگىلىك" },
 };
 
 const FX_HINTS = {
@@ -63,13 +63,19 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-// ---------- Multi-Language Application (Global Edition Only) ----------
+// ---------- Multi-Language Application (Available in BOTH CN & Global Editions, with RTL for Uyghur & CN Kazakh) ----------
+const RTL_LANGS = new Set(["ug", "kk_arab"]);
+
 function applyLanguage(lang) {
-  const allowed = ["zh", "en", "ru", "kk"];
-  state.lang = state.editionCode === "global" && allowed.includes(lang) ? lang : "zh";
-  if (state.editionCode === "global") {
-    localStorage.setItem("khorgos_global_lang", state.lang);
-  }
+  const allowed = ["zh", "ug", "kk_arab", "kk", "en", "ru"];
+  state.lang = allowed.includes(lang) ? lang : "zh";
+  localStorage.setItem("khorgos_ui_lang", state.lang);
+
+  // Set RTL direction automatically for Uyghur (ئۇيغۇرچە) and Chinese Kazakh Arabic script (قازاقشا)
+  const isRtl = RTL_LANGS.has(state.lang);
+  document.documentElement.setAttribute("dir", isRtl ? "rtl" : "ltr");
+  document.documentElement.setAttribute("lang", state.lang === "kk_arab" ? "kk-Arab" : state.lang);
+
   const sel = $("langSelect");
   if (sel) sel.value = state.lang;
 
@@ -215,16 +221,13 @@ async function loadOverview() {
       } else {
         if (wxNav) wxNav.classList.add("hidden");
       }
-      if (state.editionCode === "global") {
-        sel.classList.remove("hidden");
-        if (firstBoot) {
-          const savedLang = localStorage.getItem("khorgos_global_lang") || "zh";
+      if (sel) sel.classList.remove("hidden");
+      if (firstBoot) {
+        const savedLang = localStorage.getItem("khorgos_ui_lang") || localStorage.getItem("khorgos_global_lang") || "zh";
+        if (savedLang !== "zh") {
           applyLanguage(savedLang);
           return;
         }
-      } else {
-        sel.classList.add("hidden");
-        state.lang = "zh";
       }
     }
 
@@ -316,6 +319,10 @@ function renderPlainSummary(ov) {
       } else {
         parts.push(`霍尔果斯公路口岸当前 <span class="em-green">有余号可约</span>（普通号 ${p.today_1mrp} / 加急号 ${p.today_100mrp}）`);
       }
+    } else if (state.lang === "ug") {
+      parts.push(`قورغاس تاشيول ئۆچىرىتى: <strong>${p.congestion_index}/100</strong> (1MRP: ${p.today_1mrp} / 100MRP: ${p.today_100mrp})`);
+    } else if (state.lang === "kk_arab") {
+      parts.push(`قورعاس اۆتوكولىك كەزەگى: <strong>${p.congestion_index}/100</strong> (1MRP: ${p.today_1mrp} / 100MRP: ${p.today_100mrp})`);
     } else {
       parts.push(`Khorgos–Nur Zholy Queue: <strong>${p.congestion_index}/100</strong> (1MRP: ${p.today_1mrp}, 100MRP: ${p.today_100mrp})`);
     }
@@ -330,6 +337,10 @@ function renderPlainSummary(ov) {
     const kh = w.nodes[0];
     if (state.lang === "zh") {
       parts.push(`霍尔果斯气温 <strong>${kh.temp_c}°C ${escapeHtml(kh.weather_desc)}</strong>`);
+    } else if (state.lang === "ug") {
+      parts.push(`قورغاس ھاۋارايى: <strong>${kh.temp_c}°C</strong>`);
+    } else if (state.lang === "kk_arab") {
+      parts.push(`قورعاس اۋا رايى: <strong>${kh.temp_c}°C</strong>`);
     } else {
       parts.push(`Khorgos Weather: <strong>${kh.temp_c}°C</strong>`);
     }
@@ -340,6 +351,10 @@ function renderPlainSummary(ov) {
     const tg = comm.top_gainer;
     if (state.lang === "zh") {
       parts.push(`进出口商品监控 <strong>${comm.count} 种</strong>（领涨：${escapeHtml(getCommodityName(tg))} <span class="em-red">${tg.change_pct >= 0 ? "+" : ""}${tg.change_pct}%</span>）`);
+    } else if (state.lang === "ug") {
+      parts.push(`تاۋار باھاسى: <strong>${comm.count} خىل</strong> (${escapeHtml(getCommodityName(tg))} ${tg.change_pct >= 0 ? "+" : ""}${tg.change_pct}%)`);
+    } else if (state.lang === "kk_arab") {
+      parts.push(`تاۋار باعاسى: <strong>${comm.count} ءتۇرلى</strong> (${escapeHtml(getCommodityName(tg))} ${tg.change_pct >= 0 ? "+" : ""}${tg.change_pct}%)`);
     } else {
       parts.push(`Commodities: <strong>${comm.count}</strong> tracked (Top: ${escapeHtml(getCommodityName(tg))} ${tg.change_pct >= 0 ? "+" : ""}${tg.change_pct}%)`);
     }
@@ -350,6 +365,10 @@ function renderPlainSummary(ov) {
   if (rail && rail.kpis) {
     if (state.lang === "zh") {
       parts.push(`中欧班列年内累计通行 <strong>${escapeHtml(rail.kpis.ytd_label)}</strong>（${rail.kpis.routes_count}条线路，阿腾科里：${escapeHtml(rail.transfer?.label || "正常")}）`);
+    } else if (state.lang === "ug") {
+      parts.push(`جۇڭگو–ياۋروپا پويىزى: <strong>${rail.kpis.ytd_trains}+</strong> (${rail.kpis.routes_count} لىنىيە)`);
+    } else if (state.lang === "kk_arab") {
+      parts.push(`جۇڭگو–ەۋروپا پويىزى: <strong>${rail.kpis.ytd_trains}+</strong> (${rail.kpis.routes_count} باعىت)`);
     } else {
       parts.push(`China-Europe Rail YTD: <strong>${rail.kpis.ytd_trains}+</strong> (${rail.kpis.routes_count} routes)`);
     }

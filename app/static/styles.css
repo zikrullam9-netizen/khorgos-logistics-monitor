@@ -938,3 +938,45 @@ html, body {
 }
 .iso-result-box.ok { background: #ecfdf5; border-color: #bbf7d0; color: #065f46; font-weight: 700; }
 .iso-result-box.bad { background: #fef2f2; border-color: #fecaca; color: #991b1b; font-weight: 700; }
+
+
+/* ---------- v1.8.0: RTL Support & Crisp Uyghur / CN Kazakh Arabic Script Typography ---------- */
+html[dir="rtl"] body {
+  font-family: "Microsoft Uighur", "ALKATIP", "Segoe UI", "Tahoma", "PingFang SC", "Microsoft YaHei", sans-serif;
+  direction: rtl;
+  text-align: right;
+  font-size: 15px;
+}
+html[dir="rtl"] .sidebar {
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+html[dir="rtl"] .nav-item {
+  text-align: right;
+}
+html[dir="rtl"] .nav-count {
+  margin-left: 0;
+  margin-right: auto;
+}
+html[dir="rtl"] .toolbar-left,
+html[dir="rtl"] .brief-content,
+html[dir="rtl"] .card-head > div {
+  text-align: right;
+}
+html[dir="rtl"] .kv-val,
+html[dir="rtl"] .clock-val,
+html[dir="rtl"] .ring-score,
+html[dir="rtl"] .plan-kpi-val,
+html[dir="rtl"] .kpi-big,
+html[dir="rtl"] .brief-metric-v,
+html[dir="rtl"] code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+html[dir="rtl"] table th,
+html[dir="rtl"] table td {
+  text-align: right;
+}
+html[dir="rtl"] .plan-bullets li::before {
+  content: "• ";
+}

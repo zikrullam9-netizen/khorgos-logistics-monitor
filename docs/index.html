@@ -298,6 +298,22 @@
       background: var(--brand-soft); color: var(--brand);
       font-size: 12px; font-weight: 700; cursor: pointer;
     }
+    html[dir="rtl"] body {
+      font-family: "Microsoft Uighur", "Tahoma", "PingFang SC", sans-serif;
+      direction: rtl;
+      text-align: right;
+    }
+    html[dir="rtl"] .kt-val { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+    .lang-bar {
+      display: flex; gap: 5px; margin-top: 8px;
+    }
+    .lang-chip {
+      border: 1px solid rgba(255,255,255,0.3);
+      background: rgba(255,255,255,0.12);
+      color: #fff; padding: 2px 9px; border-radius: 99px;
+      font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .lang-chip.active { background: #fff; color: #0f2b5b; }
   </style>
 </head>
 <body>
@@ -307,10 +323,15 @@
     <div class="hero-top">
       <div>
         <div class="hero-eyebrow">
-          <span>霍尔果斯口岸国际物流监测</span>
+          <span id="mEyebrow">霍尔果斯口岸国际物流监测</span>
           <span id="mModeChip" class="mode-chip">独立手机版</span>
         </div>
-        <div class="hero-title">中哈公铁联运实时看板</div>
+        <div class="hero-title" id="mHeroTitle">中哈公铁联运实时看板</div>
+        <div class="lang-bar" id="mLangBar">
+          <button class="lang-chip active" data-ml="zh" onclick="setMobLang('zh')">中文</button>
+          <button class="lang-chip" data-ml="ug" onclick="setMobLang('ug')">ئۇيغۇرچە</button>
+          <button class="lang-chip" data-ml="kk_arab" onclick="setMobLang('kk_arab')">قازاقشا</button>
+        </div>
       </div>
       <button id="btnSyncNow" class="btn-sync" onclick="triggerRefresh()">⟳ 刷新最新</button>
     </div>
@@ -526,6 +547,26 @@
     let commFilter = "all";
     let commQuery = "";
     let deferredPrompt = null;
+    let mobLang = localStorage.getItem("khorgos_mob_lang") || "zh";
+
+    const MOB_I18N = {
+      zh: { eyebrow: "霍尔果斯口岸国际物流监测", title: "中哈公铁联运实时看板", sync: "⟳ 刷新最新", tabs: ["总览", "排号", "班列", "商品", "总结"] },
+      ug: { eyebrow: "قورغاس ئېغىزى ئەشيا ئوبوروتىنى كۆزىتىش", title: "جۇڭگو–قازاقىستان تاشيول/تۆمۈريول تاختىسى", sync: "⟳ يېڭىلاش", tabs: ["ئومۇمىي", "ئۆچىرەت", "پويىز", "تاۋار", "خۇلاسە"] },
+      kk_arab: { eyebrow: "قورعاس وتكەلى لوگيستيكا باقىلاۋى", title: "قىتاي–قازاقستان اۆتو/تەمىرجول تاقتاسى", sync: "⟳ جاڭارتۋ", tabs: ["شولۋ", "كەزەك", "پويىز", "تاۋار", "قورىتىندى"] },
+    };
+
+    window.setMobLang = function(lang) {
+      mobLang = MOB_I18N[lang] ? lang : "zh";
+      localStorage.setItem("khorgos_mob_lang", mobLang);
+      document.documentElement.setAttribute("dir", (mobLang === "ug" || mobLang === "kk_arab") ? "rtl" : "ltr");
+      document.querySelectorAll("#mLangBar .lang-chip").forEach(b => b.classList.toggle("active", b.dataset.ml === mobLang));
+      const d = MOB_I18N[mobLang];
+      document.getElementById("mEyebrow").textContent = d.eyebrow;
+      document.getElementById("mHeroTitle").textContent = d.title;
+      document.getElementById("btnSyncNow").textContent = d.sync;
+      document.querySelectorAll(".bn-btn span").forEach((sp, i) => { if (d.tabs[i]) sp.textContent = d.tabs[i]; });
+      if (DATA) filterAndRenderFullComm();
+    };
 
     function showToast(msg) {
       const el = document.getElementById("mToast");
@@ -710,7 +751,7 @@
             <div style="min-width:0;">
               <div class="lr-t">
                 <span class="pill ${dirCls}" style="font-size:10px;padding:1px 6px;margin-right:4px;">${c.direction === 'import' ? '进口' : '出口'}</span>
-                ${esc(c.name_zh)}
+                ${esc(c['name_' + mobLang] || c.name_zh)}
               </div>
               <div class="lr-s">${esc(c.exchange)} · 约 $${c.price_usd ?? '--'} · ${c.price_kzt ? Number(c.price_kzt).toLocaleString('zh-CN') + ' ₸' : ''}</div>
             </div>
@@ -935,6 +976,7 @@
     });
 
     (function init() {
+      setMobLang(mobLang);
       const savedPc = localStorage.getItem("khorgos_pc_url") || "";
       document.getElementById("pcUrlInp").value = savedPc;
 
