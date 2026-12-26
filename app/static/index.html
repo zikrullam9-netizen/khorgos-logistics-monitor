@@ -20,7 +20,10 @@
         </div>
         <div class="brand-copy">
           <div id="brandNameText" class="brand-name">霍尔果斯物流监测</div>
-          <span id="editionBadge" class="ed-tag">加载中...</span>
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px;">
+            <span id="editionBadge" class="ed-tag">加载中...</span>
+            <span id="cloudModePill" class="ed-tag hidden" style="background:#ecfdf5;color:#0f8a5f;border-color:#bbf7d0;">☁ 腾讯云 24h</span>
+          </div>
         </div>
       </div>
 
@@ -1586,6 +1589,33 @@
                   <input id="restoreFileInput" type="file" accept=".json" class="hidden" />
                 </div>
                 <div id="dbStatsText" style="font-size:12px;color:var(--text-muted);">正在读取本地数据库统计...</div>
+              </div>
+
+              <!-- v2.2.0: Tencent Cloud Server Sync & Direct Link -->
+              <div class="form-stack" style="margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border);">
+                <div class="card-head" style="margin-bottom:4px;">
+                  <div>
+                    <h2 class="card-title">腾讯云服务器接入与双向台账同步</h2>
+                    <p class="card-desc">填入您的腾讯云服务端地址（支持 24h 云端采集、手机极速直连与团队多端台账同步）</p>
+                  </div>
+                </div>
+                <div class="form-two">
+                  <label class="field">
+                    <span>腾讯云服务器地址</span>
+                    <input id="cloudServerUrl" type="url" class="input" placeholder="如：http://你的公网IP:18620 或 https://域名" />
+                  </label>
+                  <label class="field">
+                    <span>团队管理密钥（可选）</span>
+                    <input id="cloudAccessKey" type="password" class="input" placeholder="未设置 KHORGOS_ACCESS_KEY 请留空" />
+                  </label>
+                </div>
+                <div class="btn-group" style="flex-wrap:wrap;">
+                  <button type="button" id="btnCloudTest" class="btn btn-outline btn-sm">测试服务器连通性</button>
+                  <button type="button" id="btnCloudPush" class="btn btn-primary btn-sm">⬆ 上传本地台账到腾讯云</button>
+                  <button type="button" id="btnCloudPull" class="btn btn-outline btn-sm">⬇ 从腾讯云拉取同步</button>
+                  <button type="button" id="btnCloudOpen" class="btn btn-outline btn-sm">打开云端看板 ↗</button>
+                </div>
+                <div id="cloudSyncStatus" style="font-size:12px;color:var(--text-muted);">未配置云端地址时保持 100% 本地独立运行；也可直接使用独立版「霍尔果斯物流监控_云端接入版.exe」。</div>
               </div>
 
               <div class="card-head" style="margin-bottom:8px;">

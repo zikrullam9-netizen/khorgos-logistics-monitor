@@ -648,6 +648,12 @@ class MonitorEngine:
             "contacts": self.db.list_contacts(),
             "active_orders": self.db.list_orders(),
             "quote_history": self.db.list_quotes(limit=30),
+            "cloud_info": {
+                "cloud_mode": config.is_cloud_server(),
+                "auth_required": bool(config.get_access_key()),
+                "public_readonly": config.is_public_readonly(),
+                "version": config.APP_VERSION,
+            },
         }
 
     def build_markdown_brief(self) -> tuple[str, str]:

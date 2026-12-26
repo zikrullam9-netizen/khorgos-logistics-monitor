@@ -201,8 +201,45 @@ function showToast(title, msg, severity = "info") {
 }
 
 // ---------- API ----------
+// Auto-capture ?key=... passed by 霍尔果斯物流监控_云端接入版.exe & hide it from URL
+(function bootstrapCloudKeyFromUrl() {
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    const k = sp.get("key");
+    if (k) {
+      localStorage.setItem("khorgos_cloud_key", k);
+      sp.delete("key");
+      const clean = window.location.pathname + (sp.toString() ? "?" + sp.toString() : "");
+      window.history.replaceState({}, "", clean);
+      fetch("/api/auth/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: k }),
+      }).catch(() => {});
+    }
+  } catch (_) {}
+})();
+
 async function fetchJSON(url, opts = {}) {
-  const res = await fetch(url, opts);
+  const headers = { ...(opts.headers || {}) };
+  const savedKey = localStorage.getItem("khorgos_cloud_key") || "";
+  if (savedKey && !headers["X-Khorgos-Key"]) {
+    headers["X-Khorgos-Key"] = savedKey;
+  }
+  let res = await fetch(url, { ...opts, headers });
+  if (res.status === 401) {
+    const entered = window.prompt("此腾讯云服务端已开启团队管理密钥保护，请输入 KHORGOS_ACCESS_KEY 解锁修改权限：", savedKey);
+    if (entered && entered.trim()) {
+      localStorage.setItem("khorgos_cloud_key", entered.trim());
+      headers["X-Khorgos-Key"] = entered.trim();
+      await fetch("/api/auth/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: entered.trim() }),
+      }).catch(() => {});
+      res = await fetch(url, { ...opts, headers });
+    }
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -245,6 +282,10 @@ function renderAll(ov) {
     eb.title = ov.edition.desc || "";
     eb.className = `ed-tag ed-${ov.edition.code}`;
     if (ov.app_name) document.title = ov.app_name;
+  }
+  const cp = $("cloudModePill");
+  if (cp) {
+    cp.classList.toggle("hidden", !(ov.cloud_info && ov.cloud_info.cloud_mode));
   }
   if (ov.quick_links && ov.quick_links.length) {
     $("quickLinksBar").innerHTML =
@@ -2950,6 +2991,106 @@ if ($("btnBackupJson")) {
     showToast("正在导出个人台账备份", "已打包设置、盯盘规则、自维护报价、在途订单、调度记录与通讯录 (.json)");
   });
 }
+
+// ---------- v2.2.0: Tencent Cloud Server Test & Bidirectional Sync ----------
+(function initCloudSyncCard() {
+  const urlEl = $("cloudServerUrl");
+  const keyEl = $("cloudAccessKey");
+  const stEl = $("cloudSyncStatus");
+  if (!urlEl) return;
+  urlEl.value = localStorage.getItem("khorgos_cloud_server_url") || "";
+  if (keyEl) keyEl.value = localStorage.getItem("khorgos_cloud_key") || "";
+
+  const saveInputs = () => {
+    const u = urlEl.value.trim().replace(/\/+$/, "");
+    const k = (keyEl?.value || "").trim();
+    localStorage.setItem("khorgos_cloud_server_url", u);
+    if (k) localStorage.setItem("khorgos_cloud_key", k);
+    return { server_url: u, access_key: k };
+  };
+
+  if ($("btnCloudTest")) {
+    $("btnCloudTest").addEventListener("click", async () => {
+      const cfg = saveInputs();
+      if (!cfg.server_url) {
+        if (stEl) stEl.textContent = "请先填写腾讯云服务器地址（例如 http://你的公网IP:18620）";
+        return;
+      }
+      if (stEl) stEl.textContent = "正在检测腾讯云服务器连通性...";
+      try {
+        const res = await fetch("/api/cloud/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cfg),
+        });
+        const d = await res.json();
+        if (!d.ok) {
+          if (stEl) stEl.innerHTML = `<span style="color:#d92d20;font-weight:700;">✕ 连接失败：${escapeHtml(d.error || "请检查安全组 18620 端口")}</span>`;
+          return;
+        }
+        const h = d.health || {};
+        if (stEl) {
+          stEl.innerHTML = `<span style="color:#0f8a5f;font-weight:700;">✓ 腾讯云连通正常（延迟 ${d.latency_ms}ms · 服务端 v${escapeHtml(h.version || "2.2.0")} · 手机直连：${escapeHtml(d.server_url)}/mobile）</span>`;
+        }
+        showToast("腾讯云连通正常", `延迟 ${d.latency_ms}ms，可一键双向同步台账`);
+      } catch (e) {
+        if (stEl) stEl.textContent = "检测请求失败：" + e.message;
+      }
+    });
+  }
+
+  if ($("btnCloudPush")) {
+    $("btnCloudPush").addEventListener("click", async () => {
+      const cfg = saveInputs();
+      if (!cfg.server_url) return showToast("请填写腾讯云地址", "例如 http://你的公网IP:18620", "high");
+      if (stEl) stEl.textContent = "正在上传本地台账到腾讯云服务器...";
+      const res = await fetch("/api/cloud/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cfg),
+      });
+      const d = await res.json();
+      if (d.ok) {
+        const r = d.remote?.restored || {};
+        if (stEl) stEl.innerHTML = `<span style="color:#0f8a5f;font-weight:700;">✓ 上传成功：已同步在途单 ${r.active_orders || 0} 条、报价单 ${r.quote_history || 0} 条、通讯录 ${r.contacts || 0} 条到腾讯云</span>`;
+        showToast("云端上传完成", "手机端与云端接入版现已同步最新台账");
+      } else {
+        if (stEl) stEl.innerHTML = `<span style="color:#d92d20;font-weight:700;">✕ 上传失败：${escapeHtml(d.error || "")}</span>`;
+      }
+    });
+  }
+
+  if ($("btnCloudPull")) {
+    $("btnCloudPull").addEventListener("click", async () => {
+      const cfg = saveInputs();
+      if (!cfg.server_url) return showToast("请填写腾讯云地址", "例如 http://你的公网IP:18620", "high");
+      if (stEl) stEl.textContent = "正在从腾讯云拉取同步台账...";
+      const res = await fetch("/api/cloud/pull", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cfg),
+      });
+      const d = await res.json();
+      if (d.ok) {
+        const r = d.restored || {};
+        if (stEl) stEl.innerHTML = `<span style="color:#0f8a5f;font-weight:700;">✓ 拉取成功：已同步在途单 ${r.active_orders || 0} 条、报价单 ${r.quote_history || 0} 条、通讯录 ${r.contacts || 0} 条到本地</span>`;
+        showToast("云端拉取完成", "本地数据库已与腾讯云保持同步");
+        loadOverview();
+      } else {
+        if (stEl) stEl.innerHTML = `<span style="color:#d92d20;font-weight:700;">✕ 拉取失败：${escapeHtml(d.error || "")}</span>`;
+      }
+    });
+  }
+
+  if ($("btnCloudOpen")) {
+    $("btnCloudOpen").addEventListener("click", () => {
+      const cfg = saveInputs();
+      if (!cfg.server_url) return showToast("请先填写腾讯云地址", "", "high");
+      const u = cfg.server_url.startsWith("http") ? cfg.server_url : "http://" + cfg.server_url;
+      window.open(u, "_blank");
+    });
+  }
+})();
 if ($("btnRestoreJson") && $("restoreFileInput")) {
   $("btnRestoreJson").addEventListener("click", () => $("restoreFileInput").click());
   $("restoreFileInput").addEventListener("change", async (e) => {

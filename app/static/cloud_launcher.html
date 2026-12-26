@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>霍尔果斯物流监控 · 腾讯云端接入版</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --subtle: #f7f9fc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text2: #475569;
+      --muted: #64748b;
+      --brand: #165dff;
+      --brand-hover: #0e4ad8;
+      --brand-soft: #edf3ff;
+      --green: #0f8a5f;
+      --green-soft: #ecfdf5;
+      --red: #d92d20;
+      --red-soft: #fef2f2;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+      background: linear-gradient(160deg, #eef4ff 0%, #f4f6f9 55%, #eef7f4 100%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 18px;
+    }
+    .shell {
+      width: 100%;
+      max-width: 720px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 18px 46px rgba(15, 43, 91, 0.09);
+      overflow: hidden;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0f2b5b 0%, #165dff 100%);
+      color: #fff;
+      padding: 24px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .hero h1 { font-size: 21px; font-weight: 800; letter-spacing: -0.3px; }
+    .hero p { font-size: 12.5px; opacity: 0.88; margin-top: 5px; }
+    .ver-pill {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 6px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .body { padding: 24px 28px 26px; display: flex; flex-direction: column; gap: 16px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12.5px; font-weight: 700; color: var(--text2); }
+    .input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 13.5px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(22, 93, 255, 0.12); }
+    .hint { font-size: 11.5px; color: var(--muted); }
+    .row2 { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12px; }
+    .check-row {
+      display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text2); cursor: pointer;
+    }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-primary { background: var(--brand); color: #fff; flex: 1; min-width: 210px; }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { background: var(--subtle); border-color: #cbd5e1; }
+    .status-box {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      border: 1px solid var(--border);
+    }
+    .status-box.ok { display: block; background: var(--green-soft); border-color: #bbf7d0; color: #065f46; }
+    .status-box.err { display: block; background: var(--red-soft); border-color: #fecaca; color: #991b1b; }
+    .status-box.info { display: block; background: var(--brand-soft); border-color: #bfdbfe; color: #1e3a8a; }
+    .recent-wrap {
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+    }
+    .recent-title { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+    .recent-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      padding: 5px 11px;
+      border-radius: 99px;
+      font-size: 12px;
+      color: var(--text2);
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+    .guide-box {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 12px;
+      color: var(--text2);
+      line-height: 1.65;
+    }
+    .guide-box code {
+      background: #e2e8f0;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      color: #0f172a;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="hero">
+      <div>
+        <div class="hero-badge">☁ 腾讯云服务器专属桌面客户端</div>
+        <h1>霍尔果斯物流监测 · 云端接入版</h1>
+        <p>直连您的腾讯云 24 小时服务端，全团队共享在途台账、A4 报价单、实时排号与预警推送</p>
+      </div>
+      <div class="ver-pill">v2.2.0 Cloud</div>
+    </div>
+
+    <div class="body">
+      <div class="row2">
+        <div class="field">
+          <label for="srvUrl">腾讯云服务器地址（公网 IP 或已绑定域名）</label>
+          <input id="srvUrl" class="input" type="url" placeholder="例如：http://123.45.67.89:18620 或 https://khorgos.example.com" />
+          <span class="hint">默认端口为 18620（如已配 Nginx 80/443 域名则无需填端口）</span>
+        </div>
+        <div class="field">
+          <label for="srvKey">团队管理密钥（可选）</label>
+          <input id="srvKey" class="input" type="password" placeholder="未设置 KHORGOS_ACCESS_KEY 请留空" />
+          <span class="hint">服务端开启密钥保护时用于解锁编辑权限</span>
+        </div>
+      </div>
+
+      <label class="check-row">
+        <input id="autoConn" type="checkbox" checked />
+        <span>下次启动自动直连上次保存的腾讯云服务器（也可随时右键右下角托盘图标切换服务器）</span>
+      </label>
+
+      <div id="statusBox" class="status-box"></div>
+
+      <div class="btn-row">
+        <button id="btnTest" class="btn btn-outline" type="button">测试连通性</button>
+        <button id="btnConnect" class="btn btn-primary" type="button">保存并接入腾讯云工作台 →</button>
+      </div>
+
+      <div id="recentWrap" class="recent-wrap" style="display:none;">
+        <div class="recent-title">最近连接过的服务器</div>
+        <div id="recentChips" class="recent-chips"></div>
+      </div>
+
+      <div class="guide-box">
+        <strong>还没有部署腾讯云服务端？</strong> 仅需 1 条命令即可在您的腾讯云轻量服务器 / CVM 完成 24 小时部署：<br />
+        <code>git clone --depth=1 https://github.com/zikrullam9-netizen/khorgos-logistics-monitor.git /opt/khorgos &amp;&amp; sudo bash /opt/khorgos/deploy/tencent-cloud/install_tencent_cloud.sh</code><br />
+        部署后在腾讯云控制台防火墙放行 TCP <code>18620</code> 端口，填入上方即可接入；手机浏览器打开 <code>http://你的IP:18620/mobile</code> 亦可毫秒级直连！
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function setStatus(type, html) {
+      const box = $("statusBox");
+      box.className = "status-box " + type;
+      box.innerHTML = html;
+    }
+
+    async function loadSavedConfig() {
+      try {
+        const res = await fetch("/local/config");
+        const cfg = await res.json();
+        if (cfg.server_url) $("srvUrl").value = cfg.server_url;
+        if (cfg.access_key) $("srvKey").value = cfg.access_key;
+        $("autoConn").checked = cfg.auto_connect !== false;
+        if (cfg.last_error) {
+          setStatus("err", "⚠ 上次自动连接未成功：" + cfg.last_error + "。请核对腾讯云地址与安全组 18620 端口。");
+        }
+        const recents = cfg.recent_servers || [];
+        if (recents.length) {
+          $("recentWrap").style.display = "block";
+          $("recentChips").innerHTML = recents.map((u) =>
+            `<button type="button" class="chip" onclick="pickRecent('${u.replace(/'/g, "\\'")}')">${u}</button>`
+          ).join("");
+        }
+      } catch (_) {}
+    }
+
+    window.pickRecent = (url) => {
+      $("srvUrl").value = url;
+      testServer();
+    };
+
+    async function testServer() {
+      const server_url = $("srvUrl").value.trim();
+      const access_key = $("srvKey").value.trim();
+      if (!server_url) {
+        setStatus("err", "请先填写腾讯云服务器地址（例如 http://你的公网IP:18620）");
+        return null;
+      }
+      setStatus("info", "正在检测腾讯云服务器连通性与版本信息...");
+      try {
+        const res = await fetch("/local/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ server_url, access_key }),
+        });
+        const d = await res.json();
+        if (!d.ok) {
+          setStatus("err", "✕ 连接失败：" + (d.error || "请检查服务器是否启动以及腾讯云防火墙 18620 端口是否放行"));
+          return null;
+        }
+        const h = d.health || {};
+        const keyNote = h.auth_required
+          ? (d.auth_ok ? " · 密钥验证通过 ✓" : " · ⚠ 服务端已开启密钥保护，请填写正确密钥以解锁编辑")
+          : " · 开放模式";
+        setStatus(
+          "ok",
+          `✓ <strong>腾讯云服务器连通正常！</strong> 延迟 <b>${d.latency_ms} ms</b> · 版本 v${h.version || "2.2.0"} · 模式：${h.edition === "global" ? "全球多语种" : "国内直连"}${keyNote}`
+        );
+        return d;
+      } catch (e) {
+        setStatus("err", "✕ 本地检测请求异常：" + e.message);
+        return null;
+      }
+    }
+
+    async function connectNow() {
+      const checked = await testServer();
+      if (!checked) return;
+      const server_url = checked.server_url;
+      const access_key = $("srvKey").value.trim();
+      const auto_connect = $("autoConn").checked;
+      $("btnConnect").disabled = true;
+      $("btnConnect").textContent = "正在进入腾讯云工作台...";
+      try {
+        const res = await fetch("/local/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ server_url, access_key, auto_connect }),
+        });
+        const d = await res.json();
+        if (!d.ok) {
+          setStatus("err", "✕ 进入失败：" + (d.error || "未知错误"));
+          $("btnConnect").disabled = false;
+          $("btnConnect").textContent = "保存并接入腾讯云工作台 →";
+          return;
+        }
+        window.location.href = d.target_url;
+      } catch (e) {
+        setStatus("err", "✕ 进入失败：" + e.message);
+        $("btnConnect").disabled = false;
+        $("btnConnect").textContent = "保存并接入腾讯云工作台 →";
+      }
+    }
+
+    $("btnTest").addEventListener("click", testServer);
+    $("btnConnect").addEventListener("click", connectNow);
+    $("srvUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") connectNow(); });
+    loadSavedConfig();
+  </script>
+</body>
+</html>

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import Any
 from urllib.parse import quote
 
+import requests as _requests
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
@@ -217,8 +219,25 @@ class WeChatPushRequest(BaseModel):
     mode: str = "test"  # "test" | "brief" | "custom"
 
 
+class AuthVerifyReq(BaseModel):
+    key: str = ""
+
+
+class CloudSyncReq(BaseModel):
+    server_url: str
+    access_key: str = ""
+
+
+def _normalize_server_url(raw: str) -> str:
+    url = (raw or "").strip().rstrip("/")
+    if url and not url.startswith(("http://", "https://")):
+        url = "http://" + url
+    return url
+
+
 def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
-    app = FastAPI(title=config.get_app_name(), version="1.0.0")
+    started_at = time.time()
+    app = FastAPI(title=config.get_app_name(), version=config.APP_VERSION)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -226,8 +245,123 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
         allow_headers=["*"],
     )
 
+    # Optional Team Access Key protection for Cloud Server deployments
+    @app.middleware("http")
+    async def access_key_guard(request: Request, call_next):
+        ak = config.get_access_key()
+        if ak:
+            path = request.url.path
+            method = request.method.upper()
+            is_open_path = (
+                path in ("/", "/mobile", "/api/health", "/api/auth/verify", "/api/window/show")
+                or path.startswith("/static/")
+                or path.startswith("/api/tools/")
+            )
+            if not is_open_path and method != "OPTIONS":
+                need_auth = (method != "GET") or (not config.is_public_readonly()) or path == "/api/system/backup"
+                if need_auth:
+                    provided = (
+                        request.headers.get("X-Khorgos-Key", "").strip()
+                        or request.query_params.get("key", "").strip()
+                        or request.cookies.get("khorgos_key", "").strip()
+                    )
+                    if provided != ak:
+                        return JSONResponse(
+                            {"ok": False, "error": "需要输入腾讯云服务端管理密钥 (X-Khorgos-Key)", "auth_required": True},
+                            status_code=401,
+                        )
+        return await call_next(request)
+
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @app.get("/api/health")
+    async def api_health():
+        rt = engine.get_runtime_status()
+        return {
+            "ok": True,
+            "app_name": config.get_app_name(),
+            "version": config.APP_VERSION,
+            "edition": config.EDITION,
+            "cloud_mode": config.is_cloud_server(),
+            "auth_required": bool(config.get_access_key()),
+            "public_readonly": config.is_public_readonly(),
+            "uptime_sec": int(time.time() - started_at),
+            "last_refresh_at": rt.get("last_refresh_at"),
+            "is_refreshing": rt.get("is_refreshing"),
+            "db_stats": engine.db.get_db_stats(),
+        }
+
+    @app.post("/api/auth/verify")
+    async def api_auth_verify(body: AuthVerifyReq):
+        ak = config.get_access_key()
+        if not ak or body.key.strip() == ak:
+            resp = JSONResponse({"ok": True, "auth_required": bool(ak)})
+            if ak:
+                resp.set_cookie("khorgos_key", ak, max_age=86400 * 30, httponly=False, samesite="lax")
+            return resp
+        return JSONResponse({"ok": False, "error": "管理密钥不正确，请核对腾讯云服务器 KHORGOS_ACCESS_KEY"}, status_code=401)
+
+    @app.post("/api/cloud/test")
+    async def api_cloud_test(body: CloudSyncReq):
+        url = _normalize_server_url(body.server_url)
+        if not url:
+            return JSONResponse({"ok": False, "error": "请填写腾讯云服务器地址（例如 http://你的IP:18620）"}, status_code=400)
+        hdrs = {"X-Khorgos-Key": body.access_key.strip()} if body.access_key.strip() else {}
+        t0 = time.time()
+        try:
+            s = _requests.Session()
+            s.trust_env = False
+            r = s.get(f"{url}/api/health", headers=hdrs, timeout=8)
+            ms = int((time.time() - t0) * 1000)
+            if r.status_code != 200:
+                return JSONResponse({"ok": False, "error": f"服务器返回 HTTP {r.status_code}", "latency_ms": ms}, status_code=502)
+            health = r.json()
+            auth_ok = True
+            if health.get("auth_required") and body.access_key.strip():
+                ra = s.post(f"{url}/api/auth/verify", json={"key": body.access_key.strip()}, timeout=6)
+                auth_ok = ra.status_code == 200
+            return {"ok": True, "server_url": url, "latency_ms": ms, "health": health, "auth_ok": auth_ok}
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": f"无法连接服务器：{exc}"}, status_code=502)
+
+    @app.post("/api/cloud/push")
+    async def api_cloud_push(body: CloudSyncReq):
+        url = _normalize_server_url(body.server_url)
+        if not url:
+            return JSONResponse({"ok": False, "error": "请填写腾讯云服务器地址"}, status_code=400)
+        payload = engine.db.export_personal_backup()
+        hdrs = {"X-Khorgos-Key": body.access_key.strip()} if body.access_key.strip() else {}
+        try:
+            s = _requests.Session()
+            s.trust_env = False
+            r = s.post(f"{url}/api/system/restore", json=payload, headers=hdrs, timeout=20)
+            if r.status_code == 401:
+                return JSONResponse({"ok": False, "error": "腾讯云服务端开启了密钥保护，请填写正确的管理密钥"}, status_code=401)
+            r.raise_for_status()
+            return {"ok": True, "direction": "push", "remote": r.json()}
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": f"上传同步失败：{exc}"}, status_code=502)
+
+    @app.post("/api/cloud/pull")
+    async def api_cloud_pull(body: CloudSyncReq):
+        url = _normalize_server_url(body.server_url)
+        if not url:
+            return JSONResponse({"ok": False, "error": "请填写腾讯云服务器地址"}, status_code=400)
+        hdrs = {"X-Khorgos-Key": body.access_key.strip()} if body.access_key.strip() else {}
+        try:
+            s = _requests.Session()
+            s.trust_env = False
+            r = s.get(f"{url}/api/system/backup", headers=hdrs, timeout=20)
+            if r.status_code == 401:
+                return JSONResponse({"ok": False, "error": "腾讯云服务端开启了密钥保护，请填写正确的管理密钥"}, status_code=401)
+            r.raise_for_status()
+            data = r.json()
+            res = engine.db.import_personal_backup(data)
+            engine.broadcast("data_updated", {"reason": "cloud_pull"})
+            return {"ok": True, "direction": "pull", "restored": res.get("restored")}
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": f"拉取同步失败：{exc}"}, status_code=502)
 
     @app.get("/")
     async def index():

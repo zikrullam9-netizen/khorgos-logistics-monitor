@@ -3,60 +3,79 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>霍尔果斯口岸国际物流监测 · 手机专版</title>
+  <meta name="theme-color" content="#0f2b5b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="霍尔果斯物流" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <title>霍尔果斯物流监测 · 手机版</title>
   <style>
     :root {
-      --bg: #f3f5f9;
+      --bg: #f2f5f9;
       --card: #ffffff;
       --subtle: #f7f9fc;
-      --border: #e6ebf2;
       --text: #111827;
-      --text2: #374151;
-      --muted: #6b7280;
-      --dim: #94a3b8;
+      --text2: #4b5563;
+      --muted: #8491a5;
+      --border: #e5eaf1;
       --brand: #165dff;
+      --brand-dark: #0f2b5b;
       --brand-soft: #edf3ff;
+      --red: #d92d20;
+      --red-soft: #fef2f2;
       --green: #0f8a5f;
       --green-soft: #ecfdf5;
       --amber: #b45309;
       --amber-soft: #fffbeb;
-      --red: #d92d20;
-      --red-soft: #fef2f2;
       --radius: 14px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       font-size: 14px;
       line-height: 1.5;
-      padding-bottom: calc(74px + env(safe-area-inset-bottom));
+      padding-bottom: calc(76px + var(--safe-bottom));
+      overscroll-behavior-y: contain;
     }
 
-    /* Top App Hero Bar */
-    .hero-top {
-      background: linear-gradient(135deg, #0d2654 0%, #165dff 100%);
+    /* Top Maritime Hero */
+    .hero {
+      background: linear-gradient(135deg, #0f2b5b 0%, #165dff 100%);
       color: #fff;
-      padding: 16px 16px 20px;
-      border-bottom-left-radius: 20px;
-      border-bottom-right-radius: 20px;
+      padding: calc(16px + var(--safe-top)) 16px 24px;
+      border-radius: 0 0 22px 22px;
+      box-shadow: 0 6px 20px rgba(15, 43, 91, 0.18);
     }
-    .hero-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-    .hero-tag { font-size: 11px; opacity: 0.82; letter-spacing: 0.3px; }
-    .hero-title { font-size: 18px; font-weight: 800; margin-top: 2px; }
+    .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .hero-eyebrow {
+      font-size: 11px; opacity: 0.88; letter-spacing: 0.3px;
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .mode-chip {
+      background: rgba(255,255,255,0.2);
+      padding: 1px 7px; border-radius: 99px; font-size: 10px; font-weight: 700;
+    }
+    .hero-title { font-size: 20px; font-weight: 800; margin-top: 3px; letter-spacing: -0.3px; }
     .btn-sync {
       background: rgba(255,255,255,0.18);
       border: 1px solid rgba(255,255,255,0.32);
       color: #fff;
+      padding: 7px 12px;
       border-radius: 99px;
-      padding: 6px 13px;
       font-size: 12px;
       font-weight: 700;
-      white-space: nowrap;
       cursor: pointer;
+      white-space: nowrap;
+      backdrop-filter: blur(6px);
+      flex-shrink: 0;
     }
-    .btn-sync:active { transform: scale(0.96); }
+    .btn-sync:active { transform: scale(0.96); background: rgba(255,255,255,0.28); }
     .hero-meta {
       margin-top: 12px;
       padding-top: 10px;
@@ -64,7 +83,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 11.5px;
+      gap: 8px;
+      font-size: 12px;
     }
     .score-pill {
       padding: 3px 10px;
@@ -73,12 +93,39 @@
       font-size: 11.5px;
       background: #0f8a5f;
       color: #fff;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .score-pill.warn { background: #d97706; }
     .score-pill.bad { background: #d92d20; }
 
+    /* Install Hint Banner (iPhone Safari / Android Browser) */
+    .install-bar {
+      display: none;
+      margin: 0 12px 10px;
+      padding: 10px 12px;
+      background: #fff;
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      font-size: 12px;
+      color: #1e3a8a;
+      box-shadow: 0 2px 8px rgba(22, 93, 255, 0.08);
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .install-bar button {
+      border: none; background: var(--brand); color: #fff;
+      padding: 5px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .install-close {
+      background: transparent !important; color: var(--muted) !important;
+      padding: 2px 6px !important; font-size: 15px !important;
+    }
+
     /* Container & Panels */
-    .wrap { max-width: 640px; margin: -10px auto 0; padding: 0 12px; }
+    .wrap { max-width: 640px; margin: -12px auto 0; padding: 0 12px; }
     .tab-pane { display: none; flex-direction: column; gap: 11px; }
     .tab-pane.active { display: flex; }
 
@@ -116,7 +163,7 @@
       box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
     }
     .kt-lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
-    .kt-val { font-size: 22px; font-weight: 800; margin-top: 3px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .kt-val { font-size: 21px; font-weight: 800; margin-top: 3px; line-height: 1.15; font-variant-numeric: tabular-nums; }
     .kt-sub { font-size: 11px; color: var(--text2); margin-top: 4px; }
 
     /* Port Queue Heatmap Cards */
@@ -165,19 +212,19 @@
     .seg {
       padding: 5px 11px; border-radius: 99px;
       border: 1px solid var(--border); background: var(--subtle);
-      font-size: 12px; font-weight: 700; color: var(--text2); cursor: pointer;
+      color: var(--text2); font-size: 12px; font-weight: 700; cursor: pointer;
     }
-    .seg.active { background: var(--brand); border-color: var(--brand); color: #fff; }
-    .m-search {
-      width: 100%; padding: 8px 12px; border-radius: 9px;
+    .seg.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .search-inp {
+      width: 100%; padding: 8px 12px; border-radius: 10px;
       border: 1px solid var(--border); background: var(--subtle);
       font-size: 13px; color: var(--text); margin-bottom: 8px; outline: none;
     }
-    .m-search:focus { border-color: var(--brand); background: #fff; }
+    .search-inp:focus { border-color: var(--brand); background: #fff; }
 
-    /* Executive Summary Card */
+    /* Summary Cards */
     .sum-box {
-      padding: 11px 13px; border-radius: 10px; margin-bottom: 8px;
+      padding: 11px 13px; border-radius: 11px; margin-bottom: 8px;
       border: 1px solid var(--border); background: var(--subtle);
     }
     .sum-box:last-child { margin-bottom: 0; }
@@ -186,35 +233,70 @@
     .sum-box.c-blue { background: var(--brand-soft); border-color: #c5d9ff; }
     .sum-box.c-amber { background: var(--amber-soft); border-color: #fde68a; }
     .sum-tag { font-size: 12px; font-weight: 800; margin-bottom: 3px; }
+    .sum-box.c-red .sum-tag { color: var(--red); }
+    .sum-box.c-green .sum-tag { color: var(--green); }
+    .sum-box.c-blue .sum-tag { color: var(--brand); }
+    .sum-box.c-amber .sum-tag { color: var(--amber); }
     .sum-txt { font-size: 13px; color: #1f2937; line-height: 1.62; }
 
-    /* News Link */
-    .news-link { display: block; padding: 10px 0; border-bottom: 1px solid var(--border); text-decoration: none; color: inherit; }
+    /* FX Calculator */
+    .calc-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .calc-inp {
+      flex: 1; padding: 8px 10px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--subtle);
+      font-size: 14px; font-weight: 700; color: var(--text); outline: none;
+    }
+    .calc-sel {
+      padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+      background: #fff; font-size: 13px; font-weight: 700; color: var(--text);
+    }
+    .calc-out {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+      font-size: 12px;
+    }
+    .calc-pill {
+      padding: 7px 10px; border-radius: 9px; background: var(--subtle); border: 1px solid var(--border);
+    }
+    .calc-pill b { display: block; font-size: 14px; color: var(--brand); margin-top: 2px; }
+
+    /* News Links */
+    .news-link {
+      display: block; text-decoration: none; color: inherit;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
     .news-link:last-child { border-bottom: none; }
 
     /* Bottom Native Tab Bar */
     .bottom-nav {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+      position: fixed; bottom: 0; left: 0; right: 0;
       background: rgba(255, 255, 255, 0.96);
       backdrop-filter: blur(12px);
       border-top: 1px solid var(--border);
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      padding: 6px 4px calc(7px + var(--safe-bottom));
+      z-index: 99;
+      box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.05);
     }
     .bn-btn {
-      background: none; border: none; color: var(--muted);
-      display: flex; flex-direction: column; align-items: center; gap: 3px;
-      font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+      border: none; background: transparent;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 2px; font-size: 10.5px; font-weight: 700;
+      color: var(--muted); cursor: pointer; padding: 3px 0;
     }
-    .bn-btn svg { width: 20px; height: 20px; }
-    .bn-btn.active { color: var(--brand); font-weight: 800; }
+    .bn-btn svg { width: 20px; height: 20px; stroke-width: 2; }
+    .bn-btn.active { color: var(--brand); }
 
-    .toast-m {
-      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    .toast {
+      position: fixed; top: calc(16px + var(--safe-top)); left: 50%; transform: translateX(-50%);
       background: rgba(17, 24, 39, 0.92); color: #fff;
       padding: 8px 16px; border-radius: 99px; font-size: 12.5px; font-weight: 600;
-      z-index: 100; display: none; white-space: nowrap;
+      z-index: 200; display: none; white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+    }
+    .btn-mini {
+      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--brand-soft); color: var(--brand);
+      font-size: 12px; font-weight: 700; cursor: pointer;
     }
     html[dir="rtl"] body {
       font-family: "Microsoft Uighur", "Tahoma", "PingFang SC", sans-serif;
@@ -222,7 +304,9 @@
       text-align: right;
     }
     html[dir="rtl"] .kt-val { direction: ltr; unicode-bidi: isolate; display: inline-block; }
-    .lang-bar { display: flex; gap: 5px; margin-top: 8px; }
+    .lang-bar {
+      display: flex; gap: 5px; margin-top: 8px;
+    }
     .lang-chip {
       border: 1px solid rgba(255,255,255,0.3);
       background: rgba(255,255,255,0.12);
@@ -233,12 +317,15 @@
   </style>
 </head>
 <body>
-  <div id="mToast" class="toast-m"></div>
+  <div id="mToast" class="toast"></div>
 
-  <header class="hero-top">
-    <div class="hero-bar">
+  <header class="hero">
+    <div class="hero-top">
       <div>
-        <div class="hero-tag" id="mEyebrow">霍尔果斯口岸国际物流监测 · 手机专版</div>
+        <div class="hero-eyebrow">
+          <span id="mEyebrow">霍尔果斯口岸国际物流监测</span>
+          <span id="mModeChip" class="mode-chip">独立手机版</span>
+        </div>
         <div class="hero-title" id="mHeroTitle">中哈公铁联运实时看板</div>
         <div class="lang-bar" id="mLangBar">
           <button class="lang-chip active" data-ml="zh" onclick="setMobLang('zh')">中文</button>
@@ -249,12 +336,20 @@
       <button id="btnSyncNow" class="btn-sync" onclick="triggerRefresh()">⟳ 刷新最新</button>
     </div>
     <div class="hero-meta">
-      <span id="mSyncTime">正在同步实时数据...</span>
+      <span id="mSyncTime">正在加载最新实时数据...</span>
       <span id="mScorePill" class="score-pill">畅通评分 --</span>
     </div>
   </header>
 
   <div class="wrap">
+    <div id="installBar" class="install-bar">
+      <span id="installMsg">添加到手机主屏幕，像原生 App 一样全屏随时查看</span>
+      <div style="display:flex;gap:4px;align-items:center;">
+        <button id="btnInstallAction">添加</button>
+        <button class="install-close" onclick="dismissInstall()">×</button>
+      </div>
+    </div>
+
     <!-- TAB 1: 总览 -->
     <section id="pane-home" class="tab-pane active">
       <div id="mHolidayCard" class="sum-box c-red" style="display:none;margin-bottom:0;"></div>
@@ -263,10 +358,20 @@
       <div class="card">
         <div class="card-hd">
           <div>
-            <div class="card-t">中哈公路排号速览（未来14天）</div>
-            <div class="card-sub">红=约满 · 橙=紧张 · 蓝=适中 · 绿=宽松</div>
+            <div class="card-t">中哈跨国走廊 4 节点实时态势（东 ➔ 西）</div>
+            <div class="card-sub">霍尔果斯 ➔ 努尔饶尔/阿腾科里 ➔ 阿拉木图全链路一图速览</div>
           </div>
-          <span class="pill" onclick="goTab('queue')">60天详情 →</span>
+        </div>
+        <div id="mCorridorChain" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div>
+            <div class="card-t">中哈公路排号速览（未来14天）</div>
+            <div class="card-sub">红=约满 · 橙=紧张 · 蓝=适中 · 绿=宽松 · 灰=休关</div>
+          </div>
+          <span class="pill" onclick="goTab('queue')">30天详情 →</span>
         </div>
         <div id="mHomeQueue"></div>
       </div>
@@ -339,15 +444,15 @@
         <div class="card-hd">
           <div>
             <div class="card-t">进出口商品实时价格汇总</div>
-            <div class="card-sub" id="mCommMeta">实时大宗与农副商品行情 · 自动三币折算</div>
+            <div class="card-sub" id="mCommMeta">实时监测 27 种商品（红涨绿跌）</div>
           </div>
         </div>
+        <input id="mCommSearch" class="search-inp" type="search" placeholder="搜索商品名称（如：铜、原油、碳酸锂、苹果、小麦）" />
         <div class="seg-bar" id="mCommSegs">
           <button class="seg active" data-f="all">全部商品</button>
-          <button class="seg" data-f="import">自中亚进口</button>
-          <button class="seg" data-f="export">中国出口</button>
+          <button class="seg" data-f="import">进口为主</button>
+          <button class="seg" data-f="export">出口为主</button>
         </div>
-        <input id="mCommSearch" class="m-search" type="search" placeholder="搜索商品（如：铜、原油、碳酸锂、小麦、苹果）..." />
         <div id="mFullComm"></div>
       </div>
     </section>
@@ -357,8 +462,8 @@
       <div class="card" style="border:1.5px solid #93c5fd;">
         <div class="card-hd">
           <div>
-            <div class="card-t" style="color:var(--brand)">本期综合总结与操作建议</div>
-            <div class="card-sub">面向调度、报关与贸易报价的一键结论</div>
+            <div class="card-t" style="color:var(--brand)">本期霍尔果斯口岸物流综合总结</div>
+            <div class="card-sub">小白也能一眼看懂的调度与报价建议</div>
           </div>
         </div>
         <div id="mFullSummary"></div>
@@ -366,57 +471,97 @@
 
       <div class="card">
         <div class="card-hd">
-          <div class="card-t">中哈走廊 4 节点实时气象</div>
+          <div class="card-t">跨境运费多币种快算器</div>
+          <span class="pill p-green">实时汇率</span>
+        </div>
+        <div class="calc-row">
+          <input id="fxCalcAmount" class="calc-inp" type="number" value="10000" min="0" inputmode="decimal" />
+          <select id="fxCalcCurr" class="calc-sel">
+            <option value="CNY">CNY 人民币</option>
+            <option value="USD">USD 美元</option>
+            <option value="KZT">KZT 坚戈</option>
+            <option value="RUB">RUB 卢布</option>
+            <option value="EUR">EUR 欧元</option>
+          </select>
+        </div>
+        <div id="fxCalcOut" class="calc-out"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-t">中哈走廊 4 节点气象实况</div>
           <span id="mWeatherRisk" class="pill">--</span>
         </div>
         <div class="kpi2" id="mWeatherNodes"></div>
       </div>
 
       <div class="card">
-        <div class="card-hd"><div class="card-t">中国银行跨境结算汇率</div></div>
+        <div class="card-hd">
+          <div class="card-t">中国银行跨境参考汇率</div>
+          <span class="pill p-green" id="mFxSourceTag">官方牌价</span>
+        </div>
         <div id="mFxList"></div>
       </div>
 
       <div class="card">
-        <div class="card-hd"><div class="card-t">最新口岸公告与公众号动态</div></div>
+        <div class="card-hd"><div class="card-t">最新口岸权威资讯与动态</div></div>
         <div id="mNewsList"></div>
+      </div>
+
+      <div class="card" id="pcLinkCard">
+        <div class="card-hd">
+          <div>
+            <div class="card-t">接入腾讯云服务器 / 电脑端直连</div>
+            <div class="card-sub" id="mSourceDesc">填入您的腾讯云公网 IP 或域名即可享国内毫秒级 24h 直连；留空则使用独立模式</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input id="pcUrlInp" class="search-inp" style="margin-bottom:0;" placeholder="如 http://你的腾讯云IP:18620 或 https://域名" />
+          <button class="btn-mini" onclick="testCloudServer()" style="white-space:nowrap;background:#f1f5f9;color:#0f2b5b;">测速</button>
+          <button class="btn-mini" onclick="savePcUrl()" style="white-space:nowrap;">保存</button>
+        </div>
       </div>
     </section>
   </div>
 
-  <!-- Bottom Native Tab Bar -->
+  <!-- 5-Tab Bottom Navigation -->
   <nav class="bottom-nav">
     <button class="bn-btn active" data-go="home" onclick="goTab('home')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       <span>总览</span>
     </button>
     <button class="bn-btn" data-go="queue" onclick="goTab('queue')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 4v4h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="1" y="3" width="15" height="13" rx="2"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
       <span>排号</span>
     </button>
     <button class="bn-btn" data-go="rail" onclick="goTab('rail')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="14" rx="2"/><path d="M4 11h16M12 3v8M8 19l-2 3M18 22l-2-3"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="M8 21l2-4"/><path d="M16 21l-2-4"/></svg>
       <span>班列</span>
     </button>
     <button class="bn-btn" data-go="comm" onclick="goTab('comm')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
       <span>商品</span>
     </button>
     <button class="bn-btn" data-go="summary" onclick="goTab('summary')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
       <span>总结</span>
     </button>
   </nav>
 
   <script>
     const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    const CLOUD_JSON_URL = "./data/dashboard.json";
+    const FALLBACK_CLOUD_URL = "https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/data/dashboard.json";
+    const IS_NATIVE = typeof window.KhorgosNative !== "undefined";
+
     let DATA = null;
     let commFilter = "all";
     let commQuery = "";
+    let deferredPrompt = null;
     let mobLang = localStorage.getItem("khorgos_mob_lang") || "zh";
 
     const MOB_I18N = {
-      zh: { eyebrow: "霍尔果斯口岸国际物流监测 · 手机专版", title: "中哈公铁联运实时看板", sync: "⟳ 刷新最新", tabs: ["总览", "排号", "班列", "商品", "总结"] },
+      zh: { eyebrow: "霍尔果斯口岸国际物流监测", title: "中哈公铁联运实时看板", sync: "⟳ 刷新最新", tabs: ["总览", "排号", "班列", "商品", "总结"] },
       ug: { eyebrow: "قورغاس ئېغىزى ئەشيا ئوبوروتىنى كۆزىتىش", title: "جۇڭگو–قازاقىستان تاشيول/تۆمۈريول تاختىسى", sync: "⟳ يېڭىلاش", tabs: ["ئومۇمىي", "ئۆچىرەت", "پويىز", "تاۋار", "خۇلاسە"] },
       kk_arab: { eyebrow: "قورعاس وتكەلى لوگيستيكا باقىلاۋى", title: "قىتاي–قازاقستان اۆتو/تەمىرجول تاقتاسى", sync: "⟳ جاڭارتۋ", tabs: ["شولۋ", "كەزەك", "پويىز", "تاۋار", "قورىتىندى"] },
     };
@@ -431,10 +576,7 @@
       document.getElementById("mHeroTitle").textContent = d.title;
       document.getElementById("btnSyncNow").textContent = d.sync;
       document.querySelectorAll(".bn-btn span").forEach((sp, i) => { if (d.tabs[i]) sp.textContent = d.tabs[i]; });
-      if (DATA) {
-        document.getElementById("mHomeComm").innerHTML = renderCommRows((DATA.top_commodities || []).slice(0, 6));
-        filterAndRenderFullComm();
-      }
+      if (DATA) filterAndRenderFullComm();
     };
 
     function showToast(msg) {
@@ -442,7 +584,7 @@
       el.textContent = msg;
       el.style.display = "block";
       clearTimeout(window._tt);
-      window._tt = setTimeout(() => { el.style.display = "none"; }, 2600);
+      window._tt = setTimeout(() => { el.style.display = "none"; }, 2800);
     }
 
     function goTab(name) {
@@ -451,23 +593,129 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
+    // Native Android callback invoked when background fetch completes
+    window.onNativeData = function(jsonStr, statusMsg) {
+      const btn = document.getElementById("btnSyncNow");
+      btn.textContent = "⟳ 刷新最新";
+      btn.disabled = false;
+      try {
+        const d = typeof jsonStr === "string" ? JSON.parse(jsonStr) : jsonStr;
+        if (d && (d.ports || d.all_commodities || d.executive_summary)) {
+          applyDashboardData(d);
+          if (statusMsg) showToast(statusMsg);
+        }
+      } catch (e) {
+        showToast("数据解析异常：" + e.message);
+      }
+    };
+
+    window.onNativeProgress = function(msg) {
+      const btn = document.getElementById("btnSyncNow");
+      btn.textContent = "采集中...";
+      if (msg) document.getElementById("mSyncTime").textContent = msg;
+    };
+
+    async function testCloudServer() {
+      let val = document.getElementById("pcUrlInp").value.trim().replace(/\/+$/, "");
+      if (!val) { showToast("请先输入腾讯云服务器地址"); return; }
+      if (!/^https?:\/\//i.test(val)) val = "http://" + val;
+      const t0 = Date.now();
+      showToast("正在测试腾讯云连接...");
+      try {
+        const res = await fetch(val + "/api/health?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const h = await res.json();
+        showToast(`✓ 腾讯云连通正常 (${Date.now() - t0}ms · v${h.version || "2.2.0"})`);
+      } catch (e) {
+        showToast("✕ 连接失败，请检查 18620 端口是否放行");
+      }
+    }
+
+    function savePcUrl() {
+      let val = document.getElementById("pcUrlInp").value.trim().replace(/\/+$/, "");
+      if (val && !/^https?:\/\//i.test(val)) {
+        val = "http://" + val;
+        document.getElementById("pcUrlInp").value = val;
+      }
+      localStorage.setItem("khorgos_pc_url", val);
+      showToast(val ? "已绑定腾讯云/服务端，正在同步..." : "已切回独立运行模式");
+      triggerRefresh();
+    }
+
+    function dismissInstall() {
+      document.getElementById("installBar").style.display = "none";
+      localStorage.setItem("khorgos_install_dismissed", "1");
+    }
+
+    // Direct browser live refresh for CORS-open weather & FX endpoints (enhances PWA freshness)
+    async function refreshLiveWeatherAndFxInBrowser(d) {
+      try {
+        const fxResp = await fetch("https://open.er-api.com/v6/latest/CNY", { cache: "no-store" });
+        if (fxResp.ok) {
+          const fj = await fxResp.json();
+          const rates = fj.rates || {};
+          if (rates.KZT && d.fx_summary) {
+            d.fx_summary.kzt = Number(rates.KZT.toFixed(2));
+            if (rates.USD) d.fx_summary.usd_cny = Number((1 / rates.USD).toFixed(4));
+            if (Array.isArray(d.fx_rates)) {
+              d.fx_rates.forEach(r => {
+                if (r.code === "KZT" && rates.KZT) {
+                  r.rate_per_cny = Number(rates.KZT.toFixed(2));
+                  r.cny_per_unit = Number((100 / rates.KZT).toFixed(4));
+                }
+              });
+            }
+          }
+        }
+      } catch (_) {}
+      return d;
+    }
+
     async function triggerRefresh() {
       const btn = document.getElementById("btnSyncNow");
       btn.textContent = "同步中...";
       btn.disabled = true;
-      showToast("正在抓取最新口岸实时数据...");
-      try {
-        await fetch("/api/refresh", { method: "POST" });
-        setTimeout(async () => {
-          await loadMobile();
+
+      const pcUrl = localStorage.getItem("khorgos_pc_url") || "";
+      if (pcUrl) {
+        try {
+          showToast("正在同步腾讯云/服务端实时数据...");
+          await fetch(pcUrl + "/api/refresh", { method: "POST" }).catch(() => {});
+          const res = await fetch(pcUrl + "/api/miniprogram/dashboard?t=" + Date.now(), { cache: "no-store" });
+          const d = await res.json();
+          applyDashboardData(d);
+          document.getElementById("mModeChip").textContent = "腾讯云直连";
+          showToast("已同步腾讯云服务端实时数据");
           btn.textContent = "⟳ 刷新最新";
           btn.disabled = false;
-          showToast("已同步最新实时数据");
-        }, 2800);
+          return;
+        } catch (e) {
+          showToast("云端未连接，自动切换独立模式");
+        }
+      }
+
+      if (IS_NATIVE) {
+        showToast("手机直连全网实时采集中（约5-8秒）...");
+        try {
+          window.KhorgosNative.refreshAll();
+        } catch (e) {
+          btn.textContent = "⟳ 刷新最新";
+          btn.disabled = false;
+          showToast("原生刷新触发失败");
+        }
+        return;
+      }
+
+      // Standalone PWA / Local FastAPI web mode
+      showToast("正在拉取最新口岸数据...");
+      try {
+        await loadWebData(true);
+        showToast("已刷新最新实时数据");
       } catch (e) {
+        showToast("刷新失败，请检查网络连接");
+      } finally {
         btn.textContent = "⟳ 刷新最新";
         btn.disabled = false;
-        showToast("同步请求失败，请检查Wi-Fi连接");
       }
     }
 
@@ -482,7 +730,7 @@
     }
 
     function renderPorts(ports, maxDays, interactive) {
-      if (!ports || !ports.length) return '<div class="lr-s">暂无排号数据</div>';
+      if (!ports || !ports.length) return '<div class="lr-s">暂无排号数据，点击右上角刷新重试</div>';
       return ports.map((p, pi) => {
         const days = (p.days30 || []).slice(0, maxDays);
         const cls = p.congestion_index >= 80 ? "p-red" : p.congestion_index >= 55 ? "p-amber" : "p-green";
@@ -552,6 +800,193 @@
       document.getElementById("mFullComm").innerHTML = renderCommRows(items);
     }
 
+    function updateFxCalc() {
+      if (!DATA) return;
+      const amt = parseFloat(document.getElementById("fxCalcAmount").value) || 0;
+      const curr = document.getElementById("fxCalcCurr").value;
+      const rateMap = { CNY: 1 };
+      (DATA.fx_rates || []).forEach(r => {
+        if (r.code && r.rate_per_cny) rateMap[r.code] = Number(r.rate_per_cny);
+      });
+      if (!rateMap.KZT && DATA.fx_summary?.kzt) rateMap.KZT = Number(DATA.fx_summary.kzt);
+      if (!rateMap.USD && DATA.fx_summary?.usd_cny) rateMap.USD = 1 / Number(DATA.fx_summary.usd_cny);
+      if (!rateMap.EUR && DATA.fx_summary?.eur_cny) rateMap.EUR = 1 / Number(DATA.fx_summary.eur_cny);
+      if (!rateMap.RUB && DATA.fx_summary?.rub100_cny) rateMap.RUB = 100 / Number(DATA.fx_summary.rub100_cny);
+
+      const cnyVal = curr === "CNY" ? amt : (rateMap[curr] ? amt / rateMap[curr] : 0);
+      const targets = [
+        ["CNY", "人民币 ¥"],
+        ["KZT", "哈国坚戈 ₸"],
+        ["USD", "美元 $"],
+        ["RUB", "卢布 ₽"],
+      ];
+      document.getElementById("fxCalcOut").innerHTML = targets.map(([code, label]) => {
+        const v = code === "CNY" ? cnyVal : (rateMap[code] ? cnyVal * rateMap[code] : 0);
+        return `<div class="calc-pill"><span>${label}</span><b>${v ? v.toLocaleString('zh-CN', {maximumFractionDigits: code === 'KZT' ? 0 : 2}) : '--'}</b></div>`;
+      }).join("");
+    }
+
+    function applyDashboardData(d) {
+      DATA = d;
+      try { localStorage.setItem("khorgos_last_snapshot", JSON.stringify(d)); } catch (_) {}
+
+      document.getElementById("mSyncTime").textContent = "更新时间：" + (d.updated_at || d.server_time || "--");
+      const hb = d.holidays && d.holidays.banner;
+      const mHol = document.getElementById("mHolidayCard");
+      if (mHol && hb) {
+        mHol.style.display = "block";
+        mHol.className = "sum-box c-" + (hb.level || "blue");
+        mHol.innerHTML = `<div class="sum-tag">${esc(hb.title)}</div><div class="sum-txt" style="font-size:12px;">${esc(hb.advice)}</div>`;
+      }
+      const sc = d.corridor_health_score || 0;
+      const scEl = document.getElementById("mScorePill");
+      scEl.textContent = `畅通评分 ${sc}/100`;
+      scEl.className = "score-pill " + (sc < 45 ? "bad" : sc < 70 ? "warn" : "");
+
+      const p = d.primary_queue || {};
+      const kh = d.khorgos_weather || {};
+      const fx = d.fx_summary || {};
+      const r = d.railway || {};
+
+      document.getElementById("mKpiGrid").innerHTML = `
+        <div class="kpi-tile">
+          <div class="kt-lbl">霍尔果斯公路排号</div>
+          <div class="kt-val" style="color:${(p.congestion_index||0)>=80?'var(--red)':'var(--brand)'}">${p.congestion_index ?? '--'}<span style="font-size:12px;color:var(--muted)">/100</span></div>
+          <div class="kt-sub">${esc(p.status_label||'--')} · 最早 ${esc(p.first_100mrp_date||'--')}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kt-lbl">中欧（中亚）班列</div>
+          <div class="kt-val" style="color:var(--brand)">${esc(r.ytd_label||'9,000+ 列')}</div>
+          <div class="kt-sub">${r.routes_count||91} 条干线 · 日均 ${r.avg_daily_trains||'25.2'} 列</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kt-lbl">霍尔果斯实时气象</div>
+          <div class="kt-val">${kh.temp_c ?? '--'}°C</div>
+          <div class="kt-sub">${esc(kh.weather_desc||'--')} · ${esc(d.weather_overall_risk||'适宜通行')}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kt-lbl">中行坚戈 / 美元汇率</div>
+          <div class="kt-val" style="color:var(--green)">${fx.kzt ? Number(fx.kzt).toFixed(2) : '--'}<span style="font-size:11px;color:var(--muted)"> ₸/元</span></div>
+          <div class="kt-sub">1美元 = ${fx.usd_cny ? Number(fx.usd_cny).toFixed(4) : '--'} 元</div>
+        </div>`;
+
+      document.getElementById("mHomeQueue").innerHTML = renderPorts((d.ports || []).slice(0, 3), 14, false);
+      const chainEl = document.getElementById("mCorridorChain");
+      if (chainEl) {
+        const wN = d.weather_nodes || [];
+        const cNodes = [
+          { t: "霍尔果斯", s: `拥堵 ${p.congestion_index ?? '--'}`, m: `${kh.temp_c ?? '--'}°C`, c: (p.congestion_index || 0) >= 80 ? "var(--red)" : (p.congestion_index || 0) >= 55 ? "var(--amber)" : "var(--green)" },
+          { t: "努尔饶尔", s: `最早 ${p.first_100mrp_date || '--'}`, m: `${(wN[1]||{}).temp_c ?? '--'}°C`, c: (p.congestion_index || 0) >= 80 ? "var(--red)" : "var(--brand)" },
+          { t: "阿腾科里", s: r.transfer_label || "正常高效", m: "宽准轨换装", c: "var(--green)" },
+          { t: "阿拉木图", s: `${(wN[3]||wN[wN.length-1]||{}).weather_desc || '晴'}`, m: `${(wN[3]||wN[wN.length-1]||{}).temp_c ?? '--'}°C`, c: "var(--brand)" },
+        ];
+        chainEl.innerHTML = cNodes.map(n => `
+          <div style="border:1px solid var(--border);border-top:3px solid ${n.c};border-radius:10px;padding:7px 5px;text-align:center;background:var(--subtle);">
+            <div style="font-size:11.5px;font-weight:800;color:var(--text);">${esc(n.t)}</div>
+            <div style="font-size:10.5px;font-weight:700;color:${n.c};margin-top:2px;">${esc(n.s)}</div>
+            <div style="font-size:10px;color:var(--muted);margin-top:1px;">${esc(n.m)}</div>
+          </div>`).join("");
+      }
+      document.getElementById("mFullQueue").innerHTML = renderPorts(d.ports || [], 30, true);
+
+      const railTiles = `
+        <div class="port-box"><div class="kt-lbl">年内累计通行</div><div class="kt-val" style="font-size:19px;color:var(--brand)">${esc(r.ytd_label||'9,000+ 列')}</div><div class="kt-sub">日均约 ${r.avg_daily_trains||'25.2'} 列</div></div>
+        <div class="port-box"><div class="kt-lbl">开行线路与时刻表</div><div class="kt-val" style="font-size:19px;">${r.routes_count||91} 条</div><div class="kt-sub">${r.countries_count||18}国${r.cities_count||46}城 · ${r.timetable_routes||4}条时刻表</div></div>
+        <div class="port-box"><div class="kt-lbl">单列编组 / 载重</div><div class="kt-val" style="font-size:19px;">${r.max_cars_per_train||55} 辆</div><div class="kt-sub">单列载重 ${r.max_tons_per_train||3000} 吨</div></div>
+        <div class="port-box"><div class="kt-lbl">阿腾科里换装站</div><div style="margin-top:5px;"><span class="pill p-green">${esc(r.transfer_label||'正常高效')}</span></div><div class="kt-sub">1435mm ⇄ 1520mm</div></div>`;
+      document.getElementById("mHomeRail").innerHTML = railTiles;
+      document.getElementById("mFullRailKpi").innerHTML = railTiles;
+      document.getElementById("mRailBadge").textContent = r.transfer_label || "正常高效";
+
+      document.getElementById("mFullRailRoutes").innerHTML = (r.routes || []).map(rt => `
+        <div class="list-row">
+          <div>
+            <div class="lr-t">${esc(rt.name_zh)}</div>
+            <div class="lr-s">${esc(rt.corridor)} · 换装：${esc(rt.transfer_kz)}</div>
+          </div>
+          <div style="text-align:right;flex-shrink:0;">
+            <div class="pill">${esc(rt.transit_days)}</div>
+          </div>
+        </div>`).join("");
+
+      document.getElementById("mFullRailReforms").innerHTML = (r.reforms || []).map(rf => `
+        <div class="list-row">
+          <div>
+            <div class="lr-t">${esc(rf.title)} <span class="pill p-green" style="margin-left:4px;">${esc(rf.status)}</span></div>
+            <div class="lr-s">${esc(rf.impact)}</div>
+          </div>
+        </div>`).join("");
+
+      const cm = d.commodities_meta || {};
+      document.getElementById("mCommMeta").textContent = `实时监测 ${cm.count || (d.all_commodities || []).length} 种商品 · ${cm.up_count || 0} 涨 ${cm.down_count || 0} 跌`;
+      document.getElementById("mHomeComm").innerHTML = renderCommRows((d.top_commodities || d.all_commodities || []).slice(0, 6));
+      filterAndRenderFullComm();
+
+      const sumHtml = renderSummaryHTML(d.executive_summary || []);
+      document.getElementById("mHomeSummary").innerHTML = sumHtml;
+      document.getElementById("mFullSummary").innerHTML = sumHtml;
+
+      document.getElementById("mWeatherRisk").textContent = d.weather_overall_risk || "适宜通行";
+      document.getElementById("mWeatherNodes").innerHTML = (d.weather_nodes || []).map(n => `
+        <div class="port-box">
+          <div class="lr-t" style="font-size:12.5px;">${esc(n.name)}</div>
+          <div class="kt-val" style="font-size:19px;color:var(--brand)">${n.temp_c}°C</div>
+          <div class="kt-sub">${esc(n.weather_desc)} · 阵风 ${n.gust_kmh}km/h</div>
+        </div>`).join("");
+
+      if (d.fx_source) document.getElementById("mFxSourceTag").textContent = d.fx_source.includes("中国银行") ? "中行牌价" : "参考汇率";
+      document.getElementById("mFxList").innerHTML = (d.fx_rates || []).map(x => `
+        <div class="list-row">
+          <div>
+            <div class="lr-t">${esc(x.code)} <span style="font-weight:500;color:var(--muted);font-size:12px;">${esc(x.name)}</span></div>
+            <div class="lr-s">${x.boc_buy && x.boc_sell ? `中行买入 ${x.boc_buy} / 卖出 ${x.boc_sell}` : esc(x.provider||'参考汇率')}</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="lr-t">1元 = ${x.rate_per_cny}</div>
+            <div class="lr-s">${x.unit}${x.code} = ${x.cny_per_unit}元</div>
+          </div>
+        </div>`).join("");
+
+      const combinedNews = [
+        ...(d.wechat_articles || []).slice(0, 4).map(a => ({ title: `【${a.account_name}】${a.title}`, source: "微信公众号", published_at: a.published_at, url: a.url })),
+        ...(d.latest_news || []),
+      ];
+      document.getElementById("mNewsList").innerHTML = combinedNews.slice(0, 14).map(n => `
+        <a class="news-link" href="${esc(n.url)}" target="_blank" rel="noopener">
+          <div class="lr-t">${esc(n.title)}</div>
+          <div class="lr-s">${esc(n.source)} · ${esc((n.published_at||'').slice(0,16))}</div>
+        </a>`).join("");
+
+      updateFxCalc();
+    }
+
+    async function loadWebData(forceFresh) {
+      const pcUrl = localStorage.getItem("khorgos_pc_url") || "";
+      const candidates = [];
+      if (pcUrl) candidates.push({ url: pcUrl + "/api/miniprogram/dashboard?t=" + Date.now(), mode: "电脑联动" });
+      if (location.pathname.startsWith("/mobile")) {
+        candidates.push({ url: "/api/miniprogram/dashboard?t=" + Date.now(), mode: "局域网直连" });
+      }
+      candidates.push({ url: CLOUD_JSON_URL + "?t=" + Date.now(), mode: "云端独立版" });
+      candidates.push({ url: FALLBACK_CLOUD_URL + "?t=" + Date.now(), mode: "云端独立版" });
+
+      for (const c of candidates) {
+        try {
+          const res = await fetch(c.url, { cache: "no-store" });
+          if (!res.ok) continue;
+          let d = await res.json();
+          if (forceFresh && c.mode === "云端独立版") {
+            d = await refreshLiveWeatherAndFxInBrowser(d);
+          }
+          document.getElementById("mModeChip").textContent = c.mode;
+          applyDashboardData(d);
+          return true;
+        } catch (_) {}
+      }
+      throw new Error("All endpoints unreachable");
+    }
+
+    // Listeners
     document.querySelectorAll("#mCommSegs .seg").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("#mCommSegs .seg").forEach(b => b.classList.remove("active"));
@@ -564,128 +999,65 @@
       commQuery = e.target.value.trim();
       filterAndRenderFullComm();
     });
+    document.getElementById("fxCalcAmount").addEventListener("input", updateFxCalc);
+    document.getElementById("fxCalcCurr").addEventListener("change", updateFxCalc);
 
-    async function loadMobile() {
-      try {
-        const res = await fetch("/api/miniprogram/dashboard");
-        const d = await res.json();
-        DATA = d;
-
-        document.getElementById("mSyncTime").textContent = "更新时间：" + (d.updated_at || d.server_time || "--");
-        const hb = d.holidays && d.holidays.banner;
-        const mHol = document.getElementById("mHolidayCard");
-        if (mHol && hb) {
-          mHol.style.display = "block";
-          mHol.className = "sum-box c-" + (hb.level || "blue");
-          mHol.innerHTML = `<div class="sum-tag">${esc(hb.title)}</div><div class="sum-txt" style="font-size:12px;">${esc(hb.advice)}</div>`;
-        }
-        const sc = d.corridor_health_score || 0;
-        const scEl = document.getElementById("mScorePill");
-        scEl.textContent = `畅通评分 ${sc}/100`;
-        scEl.className = "score-pill " + (sc < 45 ? "bad" : sc < 70 ? "warn" : "");
-
-        const p = d.primary_queue || {};
-        const kh = d.khorgos_weather || {};
-        const fx = d.fx_summary || {};
-        const r = d.railway || {};
-
-        document.getElementById("mKpiGrid").innerHTML = `
-          <div class="kpi-tile">
-            <div class="kt-lbl">霍尔果斯公路排号</div>
-            <div class="kt-val" style="color:${(p.congestion_index||0)>=80?'var(--red)':'var(--brand)'}">${p.congestion_index ?? '--'}<span style="font-size:12px;color:var(--muted)">/100</span></div>
-            <div class="kt-sub">${esc(p.status_label||'--')} · 最早 ${esc(p.first_100mrp_date||'--')}</div>
-          </div>
-          <div class="kpi-tile">
-            <div class="kt-lbl">中欧（中亚）班列</div>
-            <div class="kt-val" style="color:var(--brand)">${esc(r.ytd_label||'9,000+ 列')}</div>
-            <div class="kt-sub">${r.routes_count||91} 条干线 · 日均 ${r.avg_daily_trains||'--'} 列</div>
-          </div>
-          <div class="kpi-tile">
-            <div class="kt-lbl">霍尔果斯实时气象</div>
-            <div class="kt-val">${kh.temp_c ?? '--'}°C</div>
-            <div class="kt-sub">${esc(kh.weather_desc||'--')} · ${esc(d.weather_overall_risk||'适宜通行')}</div>
-          </div>
-          <div class="kpi-tile">
-            <div class="kt-lbl">中行坚戈 / 美元汇率</div>
-            <div class="kt-val" style="color:var(--green)">${fx.kzt ? fx.kzt.toFixed(2) : '--'}<span style="font-size:11px;color:var(--muted)"> ₸/元</span></div>
-            <div class="kt-sub">1美元 = ${fx.usd_cny ? fx.usd_cny.toFixed(4) : '--'} 元</div>
-          </div>`;
-
-        document.getElementById("mHomeQueue").innerHTML = renderPorts((d.ports || []).slice(0, 3), 14, false);
-        document.getElementById("mFullQueue").innerHTML = renderPorts(d.ports || [], 30, true);
-
-        const railTiles = `
-          <div class="port-box"><div class="kt-lbl">年内累计通行</div><div class="kt-val" style="font-size:19px;color:var(--brand)">${esc(r.ytd_label||'--')}</div><div class="kt-sub">日均约 ${r.avg_daily_trains||'--'} 列</div></div>
-          <div class="port-box"><div class="kt-lbl">开行线路与时刻表</div><div class="kt-val" style="font-size:19px;">${r.routes_count||91} 条</div><div class="kt-sub">${r.countries_count||18}国${r.cities_count||46}城 · ${r.timetable_routes||4}条时刻表</div></div>
-          <div class="port-box"><div class="kt-lbl">单列编组 / 载重</div><div class="kt-val" style="font-size:19px;">${r.max_cars_per_train||55} 辆</div><div class="kt-sub">单列载重 ${r.max_tons_per_train||3000} 吨</div></div>
-          <div class="port-box"><div class="kt-lbl">阿腾科里换装站</div><div style="margin-top:5px;"><span class="pill p-green">${esc(r.transfer_label||'正常高效')}</span></div><div class="kt-sub">1435mm ⇄ 1520mm</div></div>`;
-        document.getElementById("mHomeRail").innerHTML = railTiles;
-        document.getElementById("mFullRailKpi").innerHTML = railTiles;
-        document.getElementById("mRailBadge").textContent = r.transfer_label || "正常高效";
-
-        document.getElementById("mFullRailRoutes").innerHTML = (r.routes || []).map(rt => `
-          <div class="list-row">
-            <div>
-              <div class="lr-t">${esc(rt.name_zh)}</div>
-              <div class="lr-s">${esc(rt.corridor)} · 换装：${esc(rt.transfer_kz)}</div>
-            </div>
-            <div style="text-align:right;flex-shrink:0;">
-              <div class="pill">${esc(rt.transit_days)}</div>
-            </div>
-          </div>`).join("");
-
-        document.getElementById("mFullRailReforms").innerHTML = (r.reforms || []).map(rf => `
-          <div class="list-row">
-            <div>
-              <div class="lr-t">${esc(rf.title)} <span class="pill p-green" style="margin-left:4px;">${esc(rf.status)}</span></div>
-              <div class="lr-s">${esc(rf.impact)}</div>
-            </div>
-          </div>`).join("");
-
-        const cm = d.commodities_meta || {};
-        document.getElementById("mCommMeta").textContent = `实时监测 ${cm.count || 0} 种商品 · ${cm.up_count || 0} 涨 ${cm.down_count || 0} 跌`;
-        document.getElementById("mHomeComm").innerHTML = renderCommRows((d.top_commodities || []).slice(0, 6));
-        filterAndRenderFullComm();
-
-        const sumHtml = renderSummaryHTML(d.executive_summary || []);
-        document.getElementById("mHomeSummary").innerHTML = sumHtml;
-        document.getElementById("mFullSummary").innerHTML = sumHtml;
-
-        document.getElementById("mWeatherRisk").textContent = d.weather_overall_risk || "适宜通行";
-        document.getElementById("mWeatherNodes").innerHTML = (d.weather_nodes || []).map(n => `
-          <div class="port-box">
-            <div class="lr-t" style="font-size:12.5px;">${esc(n.name)}</div>
-            <div class="kt-val" style="font-size:19px;color:var(--brand)">${n.temp_c}°C</div>
-            <div class="kt-sub">${esc(n.weather_desc)} · 阵风 ${n.gust_kmh}km/h</div>
-          </div>`).join("");
-
-        document.getElementById("mFxList").innerHTML = (d.fx_rates || []).map(x => `
-          <div class="list-row">
-            <div>
-              <div class="lr-t">${esc(x.code)} <span style="font-weight:500;color:var(--muted);font-size:12px;">${esc(x.name)}</span></div>
-              <div class="lr-s">${x.boc_buy && x.boc_sell ? `中行买入 ${x.boc_buy} / 卖出 ${x.boc_sell}` : esc(x.provider||'参考汇率')}</div>
-            </div>
-            <div style="text-align:right;">
-              <div class="lr-t">1元 = ${x.rate_per_cny}</div>
-              <div class="lr-s">${x.unit}${x.code} = ${x.cny_per_unit}元</div>
-            </div>
-          </div>`).join("");
-
-        const combinedNews = [
-          ...(d.wechat_articles || []).slice(0, 4).map(a => ({ title: `【${a.account_name}】${a.title}`, source: "微信公众号", published_at: a.published_at, url: a.url })),
-          ...(d.latest_news || []),
-        ];
-        document.getElementById("mNewsList").innerHTML = combinedNews.slice(0, 12).map(n => `
-          <a class="news-link" href="${esc(n.url)}" target="_blank">
-            <div class="lr-t">${esc(n.title)}</div>
-            <div class="lr-s">${esc(n.source)} · ${esc((n.published_at||'').slice(0,16))}</div>
-          </a>`).join("");
-      } catch (e) {
-        document.getElementById("mSyncTime").textContent = "连接失败，请确认电脑端已开启且在同一Wi-Fi";
+    // PWA Install Prompt & iOS Safari Guide
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (!IS_NATIVE && !localStorage.getItem("khorgos_install_dismissed")) {
+        const bar = document.getElementById("installBar");
+        bar.style.display = "flex";
+        document.getElementById("btnInstallAction").onclick = async () => {
+          deferredPrompt.prompt();
+          await deferredPrompt.userChoice;
+          bar.style.display = "none";
+          deferredPrompt = null;
+        };
       }
-    }
-    setMobLang(mobLang);
-    loadMobile();
+    });
+
+    (function init() {
+      setMobLang(mobLang);
+      const savedPc = localStorage.getItem("khorgos_pc_url") || "";
+      document.getElementById("pcUrlInp").value = savedPc;
+
+      // Instant render from localStorage cache if present
+      try {
+        const cached = localStorage.getItem("khorgos_last_snapshot");
+        if (cached) applyDashboardData(JSON.parse(cached));
+      } catch (_) {}
+
+      if (IS_NATIVE) {
+        document.getElementById("mModeChip").textContent = "安卓原生直连";
+        document.getElementById("mSourceDesc").textContent = "手机原生引擎直连官网实时抓取（4G/5G/Wi-Fi 均可用，无需电脑）";
+        try {
+          const nativeCached = window.KhorgosNative.getCachedData();
+          if (nativeCached) applyDashboardData(JSON.parse(nativeCached));
+        } catch (_) {}
+        // Trigger fresh live fetch automatically on app open
+        setTimeout(() => triggerRefresh(), 250);
+      } else {
+        // Register Service Worker for offline PWA support
+        if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        }
+        // iOS Safari Add-to-Home-Screen guide
+        const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+        if (isIOS && !isStandalone && !localStorage.getItem("khorgos_install_dismissed")) {
+          const bar = document.getElementById("installBar");
+          document.getElementById("installMsg").textContent = "iPhone 用法：点底部「分享 ⬆」→「添加到主屏幕」即可像原生 App 全屏打开";
+          document.getElementById("btnInstallAction").textContent = "知道了";
+          document.getElementById("btnInstallAction").onclick = dismissInstall;
+          bar.style.display = "flex";
+        }
+        loadWebData(false).catch(() => {
+          if (!DATA) document.getElementById("mSyncTime").textContent = "离线状态 · 请联网后点击右上角刷新";
+        });
+      }
+    })();
   </script>
 </body>
 </html>

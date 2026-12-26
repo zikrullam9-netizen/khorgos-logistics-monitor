@@ -60,11 +60,25 @@ def set_edition(edition: str) -> None:
     DB_PATH = DATA_DIR / get_edition_info()["db_filename"]
 
 
+APP_VERSION = "2.2.0"
 APP_NAME = get_app_name()
 APP_SHORT_NAME = get_app_short_name()
 APP_ID = "Khorgos.Logistics.Monitor"
-DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 18620
+DEFAULT_HOST = os.environ.get("KHORGOS_HOST", "127.0.0.1")
+DEFAULT_PORT = int(os.environ.get("KHORGOS_PORT", os.environ.get("PORT", "18620")))
+
+
+def is_cloud_server() -> bool:
+    return os.environ.get("KHORGOS_CLOUD_MODE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def get_access_key() -> str:
+    return os.environ.get("KHORGOS_ACCESS_KEY", "").strip()
+
+
+def is_public_readonly() -> bool:
+    raw = os.environ.get("KHORGOS_PUBLIC_READONLY", "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
 
 
 def get_base_dir() -> Path:
@@ -82,8 +96,9 @@ def get_resource_dir() -> Path:
 BASE_DIR = get_base_dir()
 RESOURCE_DIR = get_resource_dir()
 STATIC_DIR = RESOURCE_DIR / "static"
-DATA_DIR = BASE_DIR / "data"
-EXPORT_DIR = BASE_DIR / "exports"
+_CUSTOM_DATA = os.environ.get("KHORGOS_DATA_DIR", "").strip()
+DATA_DIR = Path(_CUSTOM_DATA) if _CUSTOM_DATA else (BASE_DIR / "data")
+EXPORT_DIR = DATA_DIR / "exports" if _CUSTOM_DATA else (BASE_DIR / "exports")
 DB_PATH = DATA_DIR / get_edition_info()["db_filename"]
 
 os.makedirs(DATA_DIR, exist_ok=True)

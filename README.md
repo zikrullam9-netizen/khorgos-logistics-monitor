@@ -1,14 +1,19 @@
 # 霍尔果斯口岸国际物流实时监测中心（Khorgos Port Logistics Monitor）
 
-面向中哈跨境物流、报关行、车队调度及外贸企业的 **Windows 桌面端实时监测工作台**（带系统托盘常驻、未读预警红点徽标与 Windows 原生弹窗提醒），提供 **中国国内特供版** 与 **全球多语种版** 两套绿色免安装 `.exe` 程序。
+面向中哈跨境物流、报关行、车队调度及外贸企业的 **Windows 桌面端与腾讯云 24 小时云端监测工作台**（带系统托盘常驻、未读预警红点徽标与 Windows 原生弹窗提醒），提供 **中国国内特供版**、**全球多语种版**、**腾讯云端接入版** 三套绿色免安装 `.exe` 程序及腾讯云 Linux/Docker 一键部署套件。
 
-> **免安装直接下载**：前往本仓库右侧 **[Releases (v2.1.0)](../../releases/latest)** 下载 Windows `.exe` 或 **安卓独立手机版 `.apk` (v2.1.0)**；**苹果 iPhone / 安卓通用独立手机网页版 (PWA)** 请直接打开：**[https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/](https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/)**（iPhone Safari 点击分享→「添加到主屏幕」即可像原生 App 一样全屏运行，每 15 分钟云端自动更新）。
+> **免安装直接下载**：前往本仓库右侧 **[Releases (v2.2.0)](../../releases/latest)** 下载三套 Windows `.exe`（国内特供版 / 全球版 / 云端接入版）或 **安卓独立手机版 `.apk` (v2.2.0)**；**腾讯云服务器 24h 一键部署指南**请见 [`deploy/tencent-cloud/README_腾讯云部署指南.md`](./deploy/tencent-cloud/README_腾讯云部署指南.md)；**苹果 iPhone / 安卓通用独立手机网页版 (PWA)** 请直接打开：**[https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/](https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/)**。
 
 ---
 
 ## 核心功能
 
-0. **可视化走廊态势图、三语 A4 正式报价单 / 形式发票与在途营收毛利分析（v2.1.0 新增）**
+0. **腾讯云服务器 24 小时云端版 + 独立「云端接入版 `.exe`」（v2.2.0 新增）**
+   - **腾讯云一键部署套件（`deploy/tencent-cloud/` + `Dockerfile` + `docker-compose.yml`）**：内置腾讯云 PyPI 加速源、`systemd` 开机自启脚本 `install_tencent_cloud.sh`、SSE 专用 Nginx 反代配置与可选团队管理密钥（`KHORGOS_ACCESS_KEY`，支持「公开只读看盘 + 密钥解锁编辑」）。
+   - **独立 Windows 第 3 版 — `霍尔果斯物流监控_云端接入版.exe`**：自带美观的腾讯云服务器连接配置器、毫秒级延迟检测、自动直连记忆与右键托盘随时切服，多台电脑与手机端共享同一套在途发运看板、A4 报价单与车队通讯录。
+   - **本地独立版双向云同步 & 手机端腾讯云直连**：国内特供版/全球版「数据源与设置」新增一键上传/拉取腾讯云台账；安卓 APK 与手机浏览器支持直连 `http://你的腾讯云IP:18620/mobile` 享受国内毫秒级加载。
+
+1. **可视化走廊态势图、三语 A4 正式报价单 / 形式发票与在途营收毛利分析（v2.1.0）**
    - **霍尔果斯跨国走廊 5 节点实时态势图（SVG）**：总览看板顶部与手机端同步上线「中国集结中心 ➔ 霍尔果斯口岸 ➔ 努尔饶尔/阿腾科里 ➔ 阿拉木图 ➔ 欧亚终端」实时联动链路图，直观呈现排号拥堵、换装状态、气象风险与个人在途票数，点击节点直达对应板块。
    - **中俄 / 中英 / 纯中文 A4 正式报价单与形式发票 (PI) 生成器**：支持多行货物品名/HS编码/毛重/单价录入，一键从关税核算器带入数据，自动按中国银行实时牌价折算 USD / KZT / EUR / RUB，一键打开 A4 精排打印/存 PDF 并永久归档至历史台账（同步打包进 **11 表全量 ZIP**）。
    - **在途发运经营汇总与毛利核算**：在途看板新增运费报价与成本支出字段，实时汇总当前在途票数、口岸查验票数、累计运费营收、预估总毛利与综合毛利率。

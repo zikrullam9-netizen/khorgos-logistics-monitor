@@ -47,6 +47,7 @@ def main() -> None:
     _, ico_path = ensure_icon_files()
     build_one("霍尔果斯物流监控_国内特供版", "entry_cn.py", ico_path)
     build_one("霍尔果斯物流监控_全球版", "entry_global.py", ico_path)
+    build_one("霍尔果斯物流监控_云端接入版", "entry_cloud_client.py", ico_path)
     dist = ROOT / "dist"
     print("\n=== Build Complete ===")
     for p in sorted(dist.glob("*.exe")):

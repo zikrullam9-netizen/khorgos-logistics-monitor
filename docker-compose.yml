@@ -1,0 +1,19 @@
+services:
+  khorgos-monitor:
+    build: .
+    container_name: khorgos-logistics-monitor
+    restart: unless-stopped
+    ports:
+      - "18620:18620"
+    environment:
+      - TZ=Asia/Shanghai
+      - KHORGOS_CLOUD_MODE=1
+      # cn = 国内直连（腾讯云国内节点推荐） | global = 全球多语种（香港/海外节点可选）
+      - KHORGOS_EDITION=cn
+      # 可选：设置团队管理密钥（留空则开放使用；设置后修改订单/报价/设置需输入密钥）
+      - KHORGOS_ACCESS_KEY=${KHORGOS_ACCESS_KEY:-}
+      # 当设置了 KHORGOS_ACCESS_KEY 时：1 = 公开只读看盘，改数据需密钥；0 = 全站登录可见
+      - KHORGOS_PUBLIC_READONLY=${KHORGOS_PUBLIC_READONLY:-1}
+      - KHORGOS_DATA_DIR=/app/data
+    volumes:
+      - ./cloud_data:/app/data

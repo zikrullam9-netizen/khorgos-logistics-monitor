@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -105,6 +106,9 @@ class DesktopNotifier:
     ) -> bool:
         clean_title = (title or config.get_app_short_name())[:80]
         clean_msg = (message or "")[:240]
+        if sys.platform != "win32" or config.is_cloud_server():
+            logger.info("[CloudAlert][%s] %s — %s", severity, clean_title, clean_msg)
+            return True
         try:
             from winotify import Notification, audio
 

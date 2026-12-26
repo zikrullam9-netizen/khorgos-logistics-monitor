@@ -511,12 +511,13 @@
       <div class="card" id="pcLinkCard">
         <div class="card-hd">
           <div>
-            <div class="card-t">数据源设置（可选连接电脑版）</div>
-            <div class="card-sub" id="mSourceDesc">当前为独立运行模式，无需电脑开机即可随时查询</div>
+            <div class="card-t">接入腾讯云服务器 / 电脑端直连</div>
+            <div class="card-sub" id="mSourceDesc">填入您的腾讯云公网 IP 或域名即可享国内毫秒级 24h 直连；留空则使用独立模式</div>
           </div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <input id="pcUrlInp" class="search-inp" style="margin-bottom:0;" placeholder="选填电脑端地址，如 http://192.168.5.3:18620" />
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input id="pcUrlInp" class="search-inp" style="margin-bottom:0;" placeholder="如 http://你的腾讯云IP:18620 或 https://域名" />
+          <button class="btn-mini" onclick="testCloudServer()" style="white-space:nowrap;background:#f1f5f9;color:#0f2b5b;">测速</button>
           <button class="btn-mini" onclick="savePcUrl()" style="white-space:nowrap;">保存</button>
         </div>
       </div>
@@ -614,14 +615,30 @@
       if (msg) document.getElementById("mSyncTime").textContent = msg;
     };
 
+    async function testCloudServer() {
+      let val = document.getElementById("pcUrlInp").value.trim().replace(/\/+$/, "");
+      if (!val) { showToast("请先输入腾讯云服务器地址"); return; }
+      if (!/^https?:\/\//i.test(val)) val = "http://" + val;
+      const t0 = Date.now();
+      showToast("正在测试腾讯云连接...");
+      try {
+        const res = await fetch(val + "/api/health?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const h = await res.json();
+        showToast(`✓ 腾讯云连通正常 (${Date.now() - t0}ms · v${h.version || "2.2.0"})`);
+      } catch (e) {
+        showToast("✕ 连接失败，请检查 18620 端口是否放行");
+      }
+    }
+
     function savePcUrl() {
-      const val = document.getElementById("pcUrlInp").value.trim().replace(/\/+$/, "");
+      let val = document.getElementById("pcUrlInp").value.trim().replace(/\/+$/, "");
       if (val && !/^https?:\/\//i.test(val)) {
-        showToast("请以 http:// 开头填写地址");
-        return;
+        val = "http://" + val;
+        document.getElementById("pcUrlInp").value = val;
       }
       localStorage.setItem("khorgos_pc_url", val);
-      showToast(val ? "已绑定电脑端，正在同步..." : "已切回独立运行模式");
+      showToast(val ? "已绑定腾讯云/服务端，正在同步..." : "已切回独立运行模式");
       triggerRefresh();
     }
 
@@ -662,18 +679,18 @@
       const pcUrl = localStorage.getItem("khorgos_pc_url") || "";
       if (pcUrl) {
         try {
-          showToast("正在同步电脑端实时数据...");
+          showToast("正在同步腾讯云/服务端实时数据...");
           await fetch(pcUrl + "/api/refresh", { method: "POST" }).catch(() => {});
           const res = await fetch(pcUrl + "/api/miniprogram/dashboard?t=" + Date.now(), { cache: "no-store" });
           const d = await res.json();
           applyDashboardData(d);
-          document.getElementById("mModeChip").textContent = "电脑联动";
-          showToast("已同步电脑端实时数据");
+          document.getElementById("mModeChip").textContent = "腾讯云直连";
+          showToast("已同步腾讯云服务端实时数据");
           btn.textContent = "⟳ 刷新最新";
           btn.disabled = false;
           return;
         } catch (e) {
-          showToast("电脑端未连接，自动切换独立模式");
+          showToast("云端未连接，自动切换独立模式");
         }
       }
 
