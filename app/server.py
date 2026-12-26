@@ -228,11 +228,89 @@ class CloudSyncReq(BaseModel):
     access_key: str = ""
 
 
+class LoginReq(BaseModel):
+    username: str
+    password: str
+
+
+class BootstrapAdminReq(BaseModel):
+    username: str = "admin"
+    display_name: str = "企业管理员"
+    password: str
+    company_name: str = ""
+    enable_login: bool = True
+
+
+class UserCreateReq(BaseModel):
+    username: str
+    display_name: str
+    password: str
+    role: str = "operator"  # admin | operator | viewer
+    department: str = "跨境调度部"
+    phone: str = ""
+
+
+class UserPatchReq(BaseModel):
+    display_name: str | None = None
+    role: str | None = None
+    department: str | None = None
+    phone: str | None = None
+    active: int | None = None
+    password: str | None = None
+
+
+class EnterpriseBrandingReq(BaseModel):
+    company_name: str = ""
+    company_short_name: str = ""
+    company_contact: str = ""
+    company_bank_info: str = ""
+    company_notice: str = ""
+    enterprise_require_login: bool = False
+    enterprise_public_readonly: bool = True
+
+
 def _normalize_server_url(raw: str) -> str:
     url = (raw or "").strip().rstrip("/")
     if url and not url.startswith(("http://", "https://")):
         url = "http://" + url
     return url
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    if fwd:
+        return fwd
+    return request.client.host if request.client else ""
+
+
+def _resolve_request_user(request: Request, engine: MonitorEngine) -> dict[str, Any] | None:
+    # 1. Session token (header or cookie)
+    tok = (
+        request.headers.get("X-Auth-Token", "").strip()
+        or request.cookies.get("khorgos_session", "").strip()
+    )
+    if tok:
+        u = engine.db.get_session_user(tok)
+        if u:
+            return u
+    # 2. Server Access Key (backward compatible super-admin)
+    ak = config.get_access_key()
+    if ak:
+        provided = (
+            request.headers.get("X-Khorgos-Key", "").strip()
+            or request.query_params.get("key", "").strip()
+            or request.cookies.get("khorgos_key", "").strip()
+        )
+        if provided == ak:
+            return {
+                "id": 0,
+                "username": "key_admin",
+                "display_name": "密钥管理员",
+                "role": "admin",
+                "role_label": "企业管理员",
+                "department": "系统运维",
+            }
+    return None
 
 
 def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
@@ -245,31 +323,58 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Optional Team Access Key protection for Cloud Server deployments
+    # Unified Enterprise RBAC & Cloud Access Key Middleware (v2.3.0)
     @app.middleware("http")
-    async def access_key_guard(request: Request, call_next):
+    async def enterprise_auth_guard(request: Request, call_next):
+        user = _resolve_request_user(request, engine)
+        request.state.user = user
+        path = request.url.path
+        method = request.method.upper()
+
         ak = config.get_access_key()
-        if ak:
-            path = request.url.path
-            method = request.method.upper()
-            is_open_path = (
-                path in ("/", "/mobile", "/api/health", "/api/auth/verify", "/api/window/show")
-                or path.startswith("/static/")
-                or path.startswith("/api/tools/")
+        settings = engine.db.get_settings()
+        user_cnt = engine.db.count_users()
+        ent_active = bool(settings.get("enterprise_require_login")) and user_cnt > 0
+        auth_enforced = bool(ak) or ent_active
+        public_ro = config.is_public_readonly() and bool(settings.get("enterprise_public_readonly", True))
+
+        is_open_path = (
+            path in ("/", "/mobile", "/api/health", "/api/auth/verify", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/auth/bootstrap-admin", "/api/window/show")
+            or path.startswith("/static/")
+            or path.startswith("/api/tools/")
+        )
+
+        if auth_enforced and not is_open_path and method != "OPTIONS":
+            is_admin_path = (
+                path.startswith("/api/enterprise/")
+                or path.startswith("/api/system/")
+                or path.startswith("/api/cloud/")
+                or path == "/api/settings"
+                or path.startswith("/api/wechat/push")
             )
-            if not is_open_path and method != "OPTIONS":
-                need_auth = (method != "GET") or (not config.is_public_readonly()) or path == "/api/system/backup"
-                if need_auth:
-                    provided = (
-                        request.headers.get("X-Khorgos-Key", "").strip()
-                        or request.query_params.get("key", "").strip()
-                        or request.cookies.get("khorgos_key", "").strip()
+            need_auth = is_admin_path or (method != "GET") or (not public_ro)
+            if need_auth:
+                if not user:
+                    return JSONResponse(
+                        {
+                            "ok": False,
+                            "error": "请先登录企业员工账号（或输入团队管理密钥）",
+                            "auth_required": True,
+                            "enterprise_enabled": ent_active,
+                        },
+                        status_code=401,
                     )
-                    if provided != ak:
-                        return JSONResponse(
-                            {"ok": False, "error": "需要输入腾讯云服务端管理密钥 (X-Khorgos-Key)", "auth_required": True},
-                            status_code=401,
-                        )
+                role = user.get("role", "viewer")
+                if is_admin_path and role != "admin":
+                    return JSONResponse(
+                        {"ok": False, "error": "权限不足：此操作仅限「企业管理员」执行"},
+                        status_code=403,
+                    )
+                if method != "GET" and role == "viewer":
+                    return JSONResponse(
+                        {"ok": False, "error": "权限不足：「只读成员」仅可查看看板与使用测算工具，不可修改企业台账"},
+                        status_code=403,
+                    )
         return await call_next(request)
 
     if STATIC_DIR.exists():
@@ -278,19 +383,150 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
     @app.get("/api/health")
     async def api_health():
         rt = engine.get_runtime_status()
+        settings = engine.db.get_settings()
+        ucnt = engine.db.count_users()
+        ent_active = bool(settings.get("enterprise_require_login")) and ucnt > 0
         return {
             "ok": True,
-            "app_name": config.get_app_name(),
+            "app_name": settings.get("company_name") or config.get_app_name(),
             "version": config.APP_VERSION,
             "edition": config.EDITION,
             "cloud_mode": config.is_cloud_server(),
-            "auth_required": bool(config.get_access_key()),
-            "public_readonly": config.is_public_readonly(),
+            "auth_required": bool(config.get_access_key()) or ent_active,
+            "enterprise_enabled": ent_active,
+            "user_count": ucnt,
+            "public_readonly": config.is_public_readonly() and bool(settings.get("enterprise_public_readonly", True)),
             "uptime_sec": int(time.time() - started_at),
             "last_refresh_at": rt.get("last_refresh_at"),
             "is_refreshing": rt.get("is_refreshing"),
             "db_stats": engine.db.get_db_stats(),
         }
+
+    @app.get("/api/auth/me")
+    async def api_auth_me(request: Request):
+        user = getattr(request.state, "user", None)
+        settings = engine.db.get_settings()
+        ucnt = engine.db.count_users()
+        ent_active = bool(settings.get("enterprise_require_login")) and ucnt > 0
+        return {
+            "authenticated": bool(user),
+            "user": user,
+            "user_count": ucnt,
+            "enterprise_enabled": ent_active,
+            "auth_required": bool(config.get_access_key()) or ent_active,
+            "public_readonly": config.is_public_readonly() and bool(settings.get("enterprise_public_readonly", True)),
+        }
+
+    @app.post("/api/auth/bootstrap-admin")
+    async def api_bootstrap_admin(body: BootstrapAdminReq, request: Request):
+        if engine.db.count_users() > 0:
+            return JSONResponse({"ok": False, "error": "企业管理员已初始化，请使用管理员账号登录后添加员工"}, status_code=400)
+        try:
+            user = engine.db.create_user(
+                username=body.username or "admin",
+                display_name=body.display_name or "企业管理员",
+                password=body.password,
+                role="admin",
+                department="管理层",
+            )
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+        patch: dict[str, Any] = {"enterprise_require_login": bool(body.enable_login)}
+        if body.company_name.strip():
+            patch["company_name"] = body.company_name.strip()
+        engine.db.update_settings(patch)
+        tok = engine.db.create_session(user["id"], ip_addr=_client_ip(request))
+        engine.db.add_audit_log("初始化企业管理员", user["username"], f"启用企业登录={body.enable_login}", user=user, ip_addr=_client_ip(request))
+        resp = JSONResponse({"ok": True, "token": tok, "user": user})
+        resp.set_cookie("khorgos_session", tok, max_age=86400 * 14, httponly=False, samesite="lax")
+        engine.broadcast("enterprise_updated", {"reason": "bootstrap"})
+        return resp
+
+    @app.post("/api/auth/login")
+    async def api_auth_login(body: LoginReq, request: Request):
+        user = engine.db.authenticate_user(body.username, body.password)
+        if not user:
+            return JSONResponse({"ok": False, "error": "账号或密码错误，或该账号已被停用"}, status_code=401)
+        tok = engine.db.create_session(user["id"], ip_addr=_client_ip(request))
+        engine.db.add_audit_log("员工登录", user["username"], f"角色={user['role_label']}", user=user, ip_addr=_client_ip(request))
+        resp = JSONResponse({"ok": True, "token": tok, "user": user})
+        resp.set_cookie("khorgos_session", tok, max_age=86400 * 14, httponly=False, samesite="lax")
+        return resp
+
+    @app.post("/api/auth/logout")
+    async def api_auth_logout(request: Request):
+        tok = request.headers.get("X-Auth-Token", "").strip() or request.cookies.get("khorgos_session", "").strip()
+        user = getattr(request.state, "user", None)
+        if tok:
+            engine.db.delete_session(tok)
+        if user:
+            engine.db.add_audit_log("退出登录", user.get("username", ""), "", user=user, ip_addr=_client_ip(request))
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie("khorgos_session")
+        return resp
+
+    @app.get("/api/enterprise/users")
+    async def api_list_users():
+        return {"users": engine.db.list_users()}
+
+    @app.post("/api/enterprise/users")
+    async def api_create_user(body: UserCreateReq, request: Request):
+        try:
+            u = engine.db.create_user(
+                username=body.username,
+                display_name=body.display_name,
+                password=body.password,
+                role=body.role,
+                department=body.department,
+                phone=body.phone,
+            )
+            engine.db.add_audit_log("新增员工账号", u["username"], f"{u['display_name']} ({u['role_label']})", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
+            engine.broadcast("enterprise_updated", {"reason": "user_created"})
+            return {"ok": True, "user": u}
+        except Exception as exc:
+            msg = "该登录账号已存在，请换一个账号名" if "UNIQUE" in str(exc).upper() else str(exc)
+            return JSONResponse({"ok": False, "error": msg}, status_code=400)
+
+    @app.patch("/api/enterprise/users/{user_id}")
+    async def api_patch_user(user_id: int, body: UserPatchReq, request: Request):
+        engine.db.update_user(
+            user_id,
+            display_name=body.display_name,
+            role=body.role,
+            department=body.department,
+            phone=body.phone,
+            active=body.active,
+            password=body.password,
+        )
+        engine.db.add_audit_log("修改员工权限/状态", f"user#{user_id}", f"role={body.role} active={body.active}", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
+        engine.broadcast("enterprise_updated", {"reason": "user_updated"})
+        return {"ok": True}
+
+    @app.delete("/api/enterprise/users/{user_id}")
+    async def api_delete_user(user_id: int, request: Request):
+        users = engine.db.list_users()
+        admins = [x for x in users if x["role"] == "admin" and x["active"] == 1]
+        target = next((x for x in users if x["id"] == user_id), None)
+        if target and target["role"] == "admin" and len(admins) <= 1:
+            return JSONResponse({"ok": False, "error": "至少保留 1 个启用的企业管理员账号"}, status_code=400)
+        engine.db.delete_user(user_id)
+        engine.db.add_audit_log("删除员工账号", target["username"] if target else f"user#{user_id}", "", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
+        engine.broadcast("enterprise_updated", {"reason": "user_deleted"})
+        return {"ok": True}
+
+    @app.put("/api/enterprise/branding")
+    async def api_update_branding(body: EnterpriseBrandingReq, request: Request):
+        if body.enterprise_require_login and engine.db.count_users() == 0:
+            return JSONResponse({"ok": False, "error": "请先创建一个企业管理员账号，再开启企业全员登录保护"}, status_code=400)
+        patch = body.model_dump()
+        engine.db.update_settings(patch)
+        engine.db.add_audit_log("更新企业品牌与权限配置", body.company_name or "默认名称", f"require_login={body.enterprise_require_login}", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
+        engine.broadcast("enterprise_updated", {"reason": "branding_updated"})
+        return {"ok": True, "settings": patch}
+
+    @app.get("/api/enterprise/audit")
+    async def api_list_audit(q: str = Query(""), limit: int = Query(120, ge=10, le=500)):
+        return {"logs": engine.db.list_audit_logs(limit=limit, query=q)}
 
     @app.post("/api/auth/verify")
     async def api_auth_verify(body: AuthVerifyReq):
@@ -372,8 +608,18 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
         return FileResponse(str(STATIC_DIR / "mobile.html"))
 
     @app.get("/api/overview")
-    async def api_overview():
-        return JSONResponse(engine.get_overview())
+    async def api_overview(request: Request):
+        ov = engine.get_overview()
+        user = getattr(request.state, "user", None)
+        ov["current_user"] = user
+        # Hide internal carrier cost/profit margin from viewer-role or anonymous public-readonly users
+        ent_active = bool((ov.get("enterprise") or {}).get("require_login")) and (ov.get("enterprise") or {}).get("user_count", 0) > 0
+        hide_fin = (user and user.get("role") == "viewer") or (ent_active and not user)
+        if hide_fin:
+            for o in ov.get("active_orders") or []:
+                o["cost_cny"] = 0
+                o["freight_cny"] = 0
+        return JSONResponse(ov)
 
     @app.get("/api/news")
     async def api_news(
@@ -810,9 +1056,10 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
         return {"orders": engine.db.list_orders(), "stages": ORDER_STAGES}
 
     @app.post("/api/orders")
-    async def api_add_order(body: OrderCreate):
+    async def api_add_order(body: OrderCreate, request: Request):
         if not body.ref_no.strip():
             return JSONResponse({"error": "车牌号或箱号不能为空"}, status_code=400)
+        u = getattr(request.state, "user", None)
         item = engine.db.add_order(
             ref_no=body.ref_no,
             mode=body.mode,
@@ -825,12 +1072,14 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             freight_cny=body.freight_cny,
             cost_cny=body.cost_cny,
             note=body.note,
+            owner_name=(u or {}).get("display_name", ""),
         )
+        engine.db.add_audit_log("新建在途发运", item["ref_no"], f"{item['mode']} ➔ {item['destination']}", user=u, ip_addr=_client_ip(request))
         engine.broadcast("order_updated", item)
         return {"ok": True, "order": item}
 
     @app.patch("/api/orders/{item_id}")
-    async def api_patch_order(item_id: int, body: OrderStagePatch):
+    async def api_patch_order(item_id: int, body: OrderStagePatch, request: Request):
         engine.db.update_order_stage(
             item_id,
             stage_idx=body.stage_idx,
@@ -839,12 +1088,15 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             cost_cny=body.cost_cny,
             note=body.note,
         )
+        st_lbl = ORDER_STAGES[body.stage_idx] if body.stage_idx is not None and 0 <= body.stage_idx < len(ORDER_STAGES) else str(body.stage_idx)
+        engine.db.add_audit_log("更新在途进度", f"order#{item_id}", f"阶段={st_lbl}", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
         engine.broadcast("order_updated", {"id": item_id, "stage_idx": body.stage_idx})
         return {"ok": True}
 
     @app.delete("/api/orders/{item_id}")
-    async def api_delete_order(item_id: int):
+    async def api_delete_order(item_id: int, request: Request):
         engine.db.delete_order(item_id)
+        engine.db.add_audit_log("删除在途发运", f"order#{item_id}", "", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
         engine.broadcast("order_updated", {"id": item_id, "deleted": True})
         return {"ok": True}
 
@@ -853,13 +1105,14 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
         return {"quotes": engine.db.list_quotes(limit=50)}
 
     @app.post("/api/quotes")
-    async def api_create_quote(body: QuoteCreate):
+    async def api_create_quote(body: QuoteCreate, request: Request):
         from datetime import datetime
         from .database import BJT
         ov = engine.get_overview()
         payload = body.model_dump()
         calc = compute_quote_totals(ov, payload)
         qno = f"KHQ-{datetime.now(BJT).strftime('%Y%m%d-%H%M%S')}"
+        u = getattr(request.state, "user", None)
         saved = engine.db.add_quote(
             quote_no=qno,
             lang=body.lang,
@@ -871,13 +1124,16 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             total_cny=calc["total_cny"],
             total_foreign=calc["total_foreign"],
             payload=payload,
+            owner_name=(u or {}).get("display_name", ""),
         )
+        engine.db.add_audit_log("生成对外报价单", qno, f"客户={saved['buyer']} 总额={saved['currency']} {saved['total_foreign']}", user=u, ip_addr=_client_ip(request))
         engine.broadcast("quote_updated", saved)
         return {"ok": True, "quote": saved, "calc": calc, "print_url": f"/api/export/quote-html/{saved['id']}"}
 
     @app.delete("/api/quotes/{item_id}")
-    async def api_delete_quote(item_id: int):
+    async def api_delete_quote(item_id: int, request: Request):
         engine.db.delete_quote(item_id)
+        engine.db.add_audit_log("删除对外报价单", f"quote#{item_id}", "", user=getattr(request.state, "user", None), ip_addr=_client_ip(request))
         engine.broadcast("quote_updated", {"id": item_id, "deleted": True})
         return {"ok": True}
 

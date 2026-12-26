@@ -1133,12 +1133,23 @@ def build_quote_document_html(overview: dict[str, Any], payload: dict[str, Any],
     }.get(lang, {})
 
     esc = _html.escape
-    seller = esc(str(payload.get("seller") or "霍尔果斯丝路国际物流有限公司"))
+    ent = overview.get("enterprise") or {}
+    default_seller = ent.get("company_name") or "霍尔果斯丝路国际物流有限公司"
+    raw_seller = str(payload.get("seller") or "").strip()
+    if not raw_seller or (raw_seller == "霍尔果斯丝路国际物流有限公司" and ent.get("company_name")):
+        raw_seller = default_seller
+    seller = esc(raw_seller)
     buyer = esc(str(payload.get("buyer") or "ALMATY SILKWAY TRADE LLP"))
     incoterm = esc(str(payload.get("incoterm") or "DAP 阿拉木图"))
     mode = esc(str(payload.get("mode") or "公路整车 (霍尔果斯-努尔饶尔)"))
     route = esc(str(payload.get("route") or "中国霍尔果斯口岸 ➔ 哈萨克斯坦阿拉木图"))
-    remarks = esc(str(payload.get("remarks") or "1. 报价按出单当日中国银行牌价折算，汇率波动超±1.5%按实结算；\n2. 含中方出口报关与装卸协调，哈方目的港查验/滞箱费实报实销；\n3. 确认后请回传盖章件并安排定金，以便锁定 CarGoRuqsat 排号或班列舱位。")).replace("\n", "<br/>")
+    extra_footer = ""
+    if ent.get("company_bank_info"):
+        extra_footer += "\n收款账户 / Bank Details：" + str(ent["company_bank_info"])
+    if ent.get("company_contact"):
+        extra_footer += "\n企业联系 / Contact：" + str(ent["company_contact"])
+    base_remarks = str(payload.get("remarks") or "1. 报价按出单当日中国银行牌价折算，汇率波动超±1.5%按实结算；\n2. 含中方出口报关与装卸协调，哈方目的港查验/滞箱费实报实销；\n3. 确认后请回传盖章件并安排定金，以便锁定 CarGoRuqsat 排号或班列舱位。")
+    remarks = esc(base_remarks + extra_footer).replace("\n", "<br/>")
 
     def fmt_f(val: float) -> str:
         return f"{calc['symbol']} {val:,.0f}" if calc["currency"] == "KZT" else f"{calc['symbol']} {val:,.2f}"

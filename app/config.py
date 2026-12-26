@@ -60,7 +60,7 @@ def set_edition(edition: str) -> None:
     DB_PATH = DATA_DIR / get_edition_info()["db_filename"]
 
 
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 APP_NAME = get_app_name()
 APP_SHORT_NAME = get_app_short_name()
 APP_ID = "Khorgos.Logistics.Monitor"
@@ -391,4 +391,12 @@ DEFAULT_SETTINGS = {
     "wechat_daily_times": ["08:30", "17:30"],
     "db_retention_days": 90,
     "miniprogram_api_key": "",
+    # v2.3.0 企业版白标定制与团队权限配置
+    "company_name": "",
+    "company_short_name": "",
+    "company_contact": "",
+    "company_bank_info": "",
+    "company_notice": "",
+    "enterprise_require_login": False,
+    "enterprise_public_readonly": True,
 }

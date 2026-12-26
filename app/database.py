@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import secrets
 import sqlite3
 import threading
 from datetime import datetime, timezone, timedelta
@@ -11,6 +13,32 @@ from . import config
 from .config import DEFAULT_SETTINGS
 
 BJT = timezone(timedelta(hours=8))
+
+ROLE_LABELS = {
+    "admin": "企业管理员",
+    "operator": "调度/业务员",
+    "viewer": "只读成员",
+}
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return f"pbkdf2_sha256$120000${salt}${dk}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        parts = stored.split("$")
+        if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+            return False
+        iters = int(parts[1])
+        salt = parts[2]
+        expected = parts[3]
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iters).hex()
+        return hmac.compare_digest(dk, expected)
+    except Exception:
+        return False
 
 
 def now_bjt_iso() -> str:
@@ -221,14 +249,55 @@ class Database:
                     currency TEXT DEFAULT 'USD',
                     total_cny REAL DEFAULT 0,
                     total_foreign REAL DEFAULT 0,
+                    owner_name TEXT DEFAULT '',
                     payload_json TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    display_name TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'operator',
+                    department TEXT DEFAULT '跨境调度部',
+                    phone TEXT DEFAULT '',
+                    active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    last_login_at TEXT DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS user_sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    ip_addr TEXT DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);
+
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    username TEXT DEFAULT '',
+                    display_name TEXT DEFAULT '',
+                    role TEXT DEFAULT '',
+                    action TEXT NOT NULL,
+                    target TEXT DEFAULT '',
+                    detail TEXT DEFAULT '',
+                    ip_addr TEXT DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(id DESC);
                 """
             )
-            # Safe column migration for pre-v2.1 databases
+            # Safe column migrations for pre-v2.3 databases
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(active_orders)").fetchall()}
             if "cost_cny" not in cols:
                 conn.execute("ALTER TABLE active_orders ADD COLUMN cost_cny REAL DEFAULT 0")
+            if "owner_name" not in cols:
+                conn.execute("ALTER TABLE active_orders ADD COLUMN owner_name TEXT DEFAULT ''")
+            qcols = {r["name"] for r in conn.execute("PRAGMA table_info(quote_history)").fetchall()}
+            if "owner_name" not in qcols:
+                conn.execute("ALTER TABLE quote_history ADD COLUMN owner_name TEXT DEFAULT ''")
             # Ensure defaults exist
             for key, val in DEFAULT_SETTINGS.items():
                 conn.execute(
@@ -1009,6 +1078,7 @@ class Database:
         freight_cny: float = 0.0,
         cost_cny: float = 0.0,
         note: str = "",
+        owner_name: str = "",
     ) -> dict[str, Any]:
         ts = now_bjt_iso()
         stage_idx = max(0, min(5, int(stage_idx)))
@@ -1016,8 +1086,8 @@ class Database:
             cur = conn.execute(
                 """
                 INSERT INTO active_orders
-                (updated_at, ref_no, mode, client_name, cargo_desc, destination, slot_date, eta, stage_idx, freight_cny, cost_cny, note)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (updated_at, ref_no, mode, client_name, cargo_desc, destination, slot_date, eta, stage_idx, freight_cny, cost_cny, note, owner_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ts,
@@ -1032,6 +1102,7 @@ class Database:
                     float(freight_cny or 0.0),
                     float(cost_cny or 0.0),
                     note.strip(),
+                    owner_name.strip(),
                 ),
             )
             return {
@@ -1048,6 +1119,7 @@ class Database:
                 "freight_cny": float(freight_cny or 0.0),
                 "cost_cny": float(cost_cny or 0.0),
                 "note": note.strip(),
+                "owner_name": owner_name.strip(),
             }
 
     def update_order_stage(
@@ -1122,6 +1194,7 @@ class Database:
         total_cny: float,
         total_foreign: float,
         payload: dict[str, Any],
+        owner_name: str = "",
     ) -> dict[str, Any]:
         ts = now_bjt_iso()
         pjson = json.dumps(payload, ensure_ascii=False)
@@ -1129,13 +1202,14 @@ class Database:
             cur = conn.execute(
                 """
                 INSERT INTO quote_history
-                (created_at, quote_no, lang, seller, buyer, incoterm, mode, currency, total_cny, total_foreign, payload_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (created_at, quote_no, lang, seller, buyer, incoterm, mode, currency, total_cny, total_foreign, owner_name, payload_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ts, quote_no.strip(), lang.strip(), seller.strip(), buyer.strip(),
                     incoterm.strip(), mode.strip(), currency.strip(),
-                    round(float(total_cny or 0.0), 2), round(float(total_foreign or 0.0), 2), pjson,
+                    round(float(total_cny or 0.0), 2), round(float(total_foreign or 0.0), 2),
+                    owner_name.strip(), pjson,
                 ),
             )
             return {
@@ -1150,6 +1224,7 @@ class Database:
                 "currency": currency.strip(),
                 "total_cny": round(float(total_cny or 0.0), 2),
                 "total_foreign": round(float(total_foreign or 0.0), 2),
+                "owner_name": owner_name.strip(),
                 "payload": payload,
             }
 
@@ -1157,10 +1232,222 @@ class Database:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM quote_history WHERE id = ?", (item_id,))
 
-    # ---------- Full Personal Data Backup & Restore (v2.1.0) ----------
+    # ---------- Enterprise RBAC Users, Sessions & Audit Logs (v2.3.0) ----------
+    def count_users(self) -> int:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) AS c FROM users WHERE active = 1").fetchone()
+            return int(row["c"]) if row else 0
+
+    def list_users(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, username, display_name, role, department, phone, active, created_at, last_login_at
+                FROM users ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'operator' THEN 1 ELSE 2 END, id ASC
+                """
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["role_label"] = ROLE_LABELS.get(d["role"], d["role"])
+                out.append(d)
+            return out
+
+    def create_user(
+        self,
+        username: str,
+        display_name: str,
+        password: str,
+        role: str = "operator",
+        department: str = "跨境调度部",
+        phone: str = "",
+    ) -> dict[str, Any]:
+        uname = username.strip().lower()
+        if not uname or len(uname) < 2:
+            raise ValueError("登录账号至少 2 个字符")
+        if len(password or "") < 4:
+            raise ValueError("密码至少 4 位字符")
+        role_clean = role if role in ("admin", "operator", "viewer") else "operator"
+        ts = now_bjt_iso()
+        phash = hash_password(password)
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO users (username, display_name, password_hash, role, department, phone, active, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                """,
+                (uname, display_name.strip() or uname, phash, role_clean, department.strip() or "跨境调度部", phone.strip(), ts),
+            )
+            return {
+                "id": cur.lastrowid,
+                "username": uname,
+                "display_name": display_name.strip() or uname,
+                "role": role_clean,
+                "role_label": ROLE_LABELS.get(role_clean, role_clean),
+                "department": department.strip() or "跨境调度部",
+                "phone": phone.strip(),
+                "active": 1,
+                "created_at": ts,
+                "last_login_at": "",
+            }
+
+    def update_user(
+        self,
+        user_id: int,
+        display_name: str | None = None,
+        role: str | None = None,
+        department: str | None = None,
+        phone: str | None = None,
+        active: int | None = None,
+        password: str | None = None,
+    ) -> None:
+        sets: list[str] = []
+        vals: list[Any] = []
+        if display_name is not None:
+            sets.append("display_name = ?")
+            vals.append(display_name.strip())
+        if role in ("admin", "operator", "viewer"):
+            sets.append("role = ?")
+            vals.append(role)
+        if department is not None:
+            sets.append("department = ?")
+            vals.append(department.strip())
+        if phone is not None:
+            sets.append("phone = ?")
+            vals.append(phone.strip())
+        if active is not None:
+            sets.append("active = ?")
+            vals.append(1 if active else 0)
+        if password and len(password) >= 4:
+            sets.append("password_hash = ?")
+            vals.append(hash_password(password))
+        if not sets:
+            return
+        vals.append(user_id)
+        with self._lock, self._connect() as conn:
+            conn.execute(f"UPDATE users SET {', '.join(sets)} WHERE id = ?", vals)
+            if active == 0:
+                conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+
+    def delete_user(self, user_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+    def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
+        uname = (username or "").strip().lower()
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE username = ? AND active = 1", (uname,)).fetchone()
+            if not row:
+                return None
+            if not verify_password(password or "", row["password_hash"]):
+                return None
+            ts = now_bjt_iso()
+            conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (ts, row["id"]))
+            return {
+                "id": row["id"],
+                "username": row["username"],
+                "display_name": row["display_name"],
+                "role": row["role"],
+                "role_label": ROLE_LABELS.get(row["role"], row["role"]),
+                "department": row["department"],
+                "phone": row["phone"],
+                "last_login_at": ts,
+            }
+
+    def create_session(self, user_id: int, ip_addr: str = "", days: int = 14) -> str:
+        token = secrets.token_urlsafe(32)
+        now_dt = datetime.now(BJT)
+        exp_str = (now_dt + timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "INSERT INTO user_sessions (token, user_id, created_at, expires_at, ip_addr) VALUES (?, ?, ?, ?, ?)",
+                (token, user_id, now_dt.strftime("%Y-%m-%d %H:%M:%S"), exp_str, ip_addr[:64]),
+            )
+            conn.execute("DELETE FROM user_sessions WHERE expires_at < ?", (now_dt.strftime("%Y-%m-%d %H:%M:%S"),))
+        return token
+
+    def get_session_user(self, token: str) -> dict[str, Any] | None:
+        if not token:
+            return None
+        now_str = now_bjt_iso()
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT u.id, u.username, u.display_name, u.role, u.department, u.phone, u.active, s.expires_at
+                FROM user_sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token = ? AND u.active = 1 AND s.expires_at >= ?
+                """,
+                (token.strip(), now_str),
+            ).fetchone()
+            if not row:
+                return None
+            return {
+                "id": row["id"],
+                "username": row["username"],
+                "display_name": row["display_name"],
+                "role": row["role"],
+                "role_label": ROLE_LABELS.get(row["role"], row["role"]),
+                "department": row["department"],
+                "phone": row["phone"],
+            }
+
+    def delete_session(self, token: str) -> None:
+        if not token:
+            return
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM user_sessions WHERE token = ?", (token.strip(),))
+
+    def add_audit_log(
+        self,
+        action: str,
+        target: str = "",
+        detail: str = "",
+        user: dict[str, Any] | None = None,
+        ip_addr: str = "",
+    ) -> None:
+        ts = now_bjt_iso()
+        u = user or {}
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO audit_logs (created_at, username, display_name, role, action, target, detail, ip_addr)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ts,
+                    str(u.get("username") or "system")[:64],
+                    str(u.get("display_name") or "本机/系统")[:64],
+                    str(u.get("role") or "admin")[:24],
+                    str(action)[:64],
+                    str(target)[:120],
+                    str(detail)[:300],
+                    str(ip_addr)[:64],
+                ),
+            )
+            conn.execute("DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY id DESC LIMIT 1000)")
+
+    def list_audit_logs(self, limit: int = 120, query: str = "") -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            if query and query.strip():
+                like = f"%{query.strip()}%"
+                rows = conn.execute(
+                    """
+                    SELECT * FROM audit_logs
+                    WHERE username LIKE ? OR display_name LIKE ? OR action LIKE ? OR target LIKE ? OR detail LIKE ?
+                    ORDER BY id DESC LIMIT ?
+                    """,
+                    (like, like, like, like, like, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            return [dict(r) for r in rows]
+
+    # ---------- Full Personal Data Backup & Restore (v2.3.0) ----------
     def export_personal_backup(self) -> dict[str, Any]:
         return {
-            "schema_version": "2.1.0",
+            "schema_version": "2.3.0",
             "exported_at": now_bjt_iso(),
             "edition": config.EDITION,
             "settings": self.get_settings(),

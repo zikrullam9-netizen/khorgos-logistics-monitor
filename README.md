@@ -2,13 +2,19 @@
 
 面向中哈跨境物流、报关行、车队调度及外贸企业的 **Windows 桌面端与腾讯云 24 小时云端监测工作台**（带系统托盘常驻、未读预警红点徽标与 Windows 原生弹窗提醒），提供 **中国国内特供版**、**全球多语种版**、**腾讯云端接入版** 三套绿色免安装 `.exe` 程序及腾讯云 Linux/Docker 一键部署套件。
 
-> **免安装直接下载**：前往本仓库右侧 **[Releases (v2.2.0)](../../releases/latest)** 下载三套 Windows `.exe`（国内特供版 / 全球版 / 云端接入版）或 **安卓独立手机版 `.apk` (v2.2.0)**；**腾讯云服务器 24h 一键部署指南**请见 [`deploy/tencent-cloud/README_腾讯云部署指南.md`](./deploy/tencent-cloud/README_腾讯云部署指南.md)；**苹果 iPhone / 安卓通用独立手机网页版 (PWA)** 请直接打开：**[https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/](https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/)**。
+> **免安装直接下载**：前往本仓库右侧 **[Releases (v2.3.0)](../../releases/latest)** 下载三套 Windows `.exe`（国内特供版 / 全球版 / 云端接入版）或 **安卓独立手机版 `.apk` (v2.3.0)**；**腾讯云服务器 24h 一键部署与无损热升级指南**请见 [`deploy/tencent-cloud/README_腾讯云部署指南.md`](./deploy/tencent-cloud/README_腾讯云部署指南.md)；**苹果 iPhone / 安卓通用独立手机网页版 (PWA)** 请直接打开：**[https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/](https://zikrullam9-netizen.github.io/khorgos-logistics-monitor/)**。
 
 ---
 
 ## 核心功能
 
-0. **腾讯云服务器 24 小时云端版 + 独立「云端接入版 `.exe`」（v2.2.0 新增）**
+0. **企业级多员工 RBAC 权限、品牌白标定制与操作审计日志（v2.3.0 企业版新增）**
+   - **企业多员工账号与 3 级角色权限（RBAC）**：支持网页端 30 秒初始化「企业管理员」，自由创建并管理 **企业管理员 / 调度业务员 / 只读成员** 三级账号（PBKDF2-SHA256 加盐加密 + 14 天会话），支持一键停用、重置密码与删除；**只读成员自动隐藏运费成本与毛利敏感财务数据**。
+   - **企业品牌白标与内部置顶公告**：管理员可自定义企业全称、侧边栏简称、联系地址、收款银行账户（自动打印在 A4 正式报价单上）以及全员实时同步的置顶通知公告。
+   - **全员操作审计日志 & 负责人归属**：自动记录每位员工的登录、新建/推进在途发运、生成报价单与权限变更（含时间与来源 IP），每票订单/报价单自动标注负责员工姓名，并新增为全量 ZIP 的 **第 12 张表 (`12_企业操作审计日志.csv`)**。
+   - **腾讯云 10 秒无损热升级脚本**：提供 `upgrade_tencent_cloud.sh` 与 215 KB 精简离线包，保留原数据库与密钥配置平滑升级。
+
+1. **腾讯云服务器 24 小时云端版 + 独立「云端接入版 `.exe`」（v2.2.0）**
    - **腾讯云一键部署套件（`deploy/tencent-cloud/` + `Dockerfile` + `docker-compose.yml`）**：内置腾讯云 PyPI 加速源、`systemd` 开机自启脚本 `install_tencent_cloud.sh`、SSE 专用 Nginx 反代配置与可选团队管理密钥（`KHORGOS_ACCESS_KEY`，支持「公开只读看盘 + 密钥解锁编辑」）。
    - **独立 Windows 第 3 版 — `霍尔果斯物流监控_云端接入版.exe`**：自带美观的腾讯云服务器连接配置器、毫秒级延迟检测、自动直连记忆与右键托盘随时切服，多台电脑与手机端共享同一套在途发运看板、A4 报价单与车队通讯录。
    - **本地独立版双向云同步 & 手机端腾讯云直连**：国内特供版/全球版「数据源与设置」新增一键上传/拉取腾讯云台账；安卓 APK 与手机浏览器支持直连 `http://你的腾讯云IP:18620/mobile` 享受国内毫秒级加载。

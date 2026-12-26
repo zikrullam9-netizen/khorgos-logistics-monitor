@@ -152,6 +152,7 @@ function updatePageTitle() {
     news: "pageNews",
     alerts: "pageAlerts",
     notes: "pageNotes",
+    enterprise: "pageEnterprise",
     wechat: "pageWechat",
     settings: "pageSettings",
   };
@@ -159,6 +160,9 @@ function updatePageTitle() {
   if (Array.isArray(pair)) {
     $("pageTitle").textContent = pair[0];
     $("pageSubtitle").textContent = pair[1];
+  } else if (state.activeTab === "enterprise") {
+    $("pageTitle").textContent = "企业团队与权限管理";
+    $("pageSubtitle").textContent = "多员工 RBAC 角色分工 · 企业品牌白标定制 · 置顶公告 · 全员操作审计日志";
   }
 }
 
@@ -179,6 +183,7 @@ function switchTab(tabName) {
     runLandedCostCalc();
   }
   if (tabName === "settings") loadSystemStatus();
+  if (tabName === "enterprise") loadEnterpriseAdminData();
 }
 window.switchTab = switchTab;
 
@@ -223,11 +228,21 @@ function showToast(title, msg, severity = "info") {
 async function fetchJSON(url, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   const savedKey = localStorage.getItem("khorgos_cloud_key") || "";
+  const savedTok = localStorage.getItem("khorgos_session_token") || "";
+  if (savedTok && !headers["X-Auth-Token"]) {
+    headers["X-Auth-Token"] = savedTok;
+  }
   if (savedKey && !headers["X-Khorgos-Key"]) {
     headers["X-Khorgos-Key"] = savedKey;
   }
   let res = await fetch(url, { ...opts, headers });
   if (res.status === 401) {
+    let errData = {};
+    try { errData = await res.clone().json(); } catch (_) {}
+    if (errData.enterprise_enabled) {
+      openLoginModal("请先登录企业员工账号以执行此操作");
+      throw new Error("HTTP 401");
+    }
     const entered = window.prompt("此腾讯云服务端已开启团队管理密钥保护，请输入 KHORGOS_ACCESS_KEY 解锁修改权限：", savedKey);
     if (entered && entered.trim()) {
       localStorage.setItem("khorgos_cloud_key", entered.trim());
@@ -239,6 +254,11 @@ async function fetchJSON(url, opts = {}) {
       }).catch(() => {});
       res = await fetch(url, { ...opts, headers });
     }
+  } else if (res.status === 403) {
+    let msg = "当前账号角色无权执行此操作";
+    try { const d = await res.clone().json(); if (d.error) msg = d.error; } catch (_) {}
+    showToast("权限不足", msg, "high");
+    throw new Error(msg);
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
@@ -320,6 +340,7 @@ function renderAll(ov) {
   renderContacts(ov.contacts || []);
   renderOrdersBoard(ov.active_orders || []);
   renderQuoteHistory(ov.quote_history || []);
+  renderEnterpriseState(ov);
   refreshWatchTargetOptions();
   loadTrends();
 
@@ -2646,6 +2667,10 @@ function renderOrdersBoard(orders) {
   const all = orders || [];
 
   if (strip) {
+    const curUser = state.overview?.current_user;
+    const ent = state.overview?.enterprise || {};
+    const hideFin = (curUser && curUser.role === "viewer") || (ent.require_login && ent.user_count > 0 && !curUser);
+    strip.classList.toggle("hidden", Boolean(hideFin));
     const activeCnt = all.filter((o) => Number(o.stage_idx) < 5).length;
     const customsCnt = all.filter((o) => Number(o.stage_idx) === 2 || Number(o.stage_idx) === 3).length;
     const doneCnt = all.filter((o) => Number(o.stage_idx) >= 5).length;
@@ -2692,6 +2717,7 @@ function renderOrdersBoard(orders) {
               <span class="status-pill ${isDone ? "tag-low" : "pill-blue"}">${escapeHtml(o.mode)}</span>
               <strong style="margin-left:6px;font-size:14px;color:var(--text);">${escapeHtml(o.ref_no)}</strong>
               <span style="margin-left:8px;font-size:12.5px;color:var(--text-sec);">${escapeHtml(o.client_name || o.cargo_desc || "")} ➔ ${escapeHtml(o.destination || "阿拉木图")}</span>
+              ${o.owner_name ? `<span class="status-pill pill-neutral" style="margin-left:6px;">👤 ${escapeHtml(o.owner_name)}</span>` : ""}
               ${o.eta ? `<span class="status-pill pill-neutral" style="margin-left:6px;">ETA: ${escapeHtml(o.eta)}</span>` : ""}
               ${finBadge}
             </div>
@@ -2950,6 +2976,7 @@ function renderQuoteHistory(quotes) {
         </div>
         <div style="font-size:12px;color:var(--brand);font-weight:700;margin-top:3px;">
           总价：${escapeHtml(q.currency)} ${Number(q.total_foreign).toLocaleString("zh-CN")}（折合 ¥${Number(q.total_cny).toLocaleString("zh-CN")}）
+          ${q.owner_name ? `<span style="color:var(--text-sec);font-weight:600;margin-left:8px;">👤 ${escapeHtml(q.owner_name)}</span>` : ""}
           <span style="color:var(--text-muted);font-weight:400;margin-left:8px;">${escapeHtml((q.created_at || "").slice(0, 16))}</span>
         </div>
       </div>`
@@ -3091,6 +3118,293 @@ if ($("btnBackupJson")) {
     });
   }
 })();
+
+// ---------- v2.3.0: Enterprise Multi-User RBAC, White-Label Branding & Audit Trail ----------
+function openLoginModal(hintMsg = "") {
+  const modal = $("loginModal");
+  if (!modal) return;
+  const u = state.overview?.current_user;
+  const profBox = $("loggedInProfileBox");
+  const errBox = $("loginErrBox");
+  if (errBox) {
+    errBox.style.display = hintMsg ? "block" : "none";
+    errBox.textContent = hintMsg || "";
+  }
+  if (u && profBox) {
+    profBox.classList.remove("hidden");
+    $("profName").textContent = `${u.display_name}（${u.role_label || u.role}）`;
+    $("profMeta").textContent = `账号：${u.username} · 部门：${u.department || "跨境调度部"}`;
+  } else if (profBox) {
+    profBox.classList.add("hidden");
+  }
+  modal.classList.remove("hidden");
+  setTimeout(() => $("lgUsername")?.focus(), 60);
+}
+
+if ($("btnAuthStatus")) $("btnAuthStatus").addEventListener("click", () => openLoginModal());
+if ($("btnCloseLogin")) $("btnCloseLogin").addEventListener("click", () => $("loginModal")?.classList.add("hidden"));
+if ($("loginModal")) {
+  $("loginModal").addEventListener("click", (e) => {
+    if (e.target.id === "loginModal") $("loginModal").classList.add("hidden");
+  });
+}
+
+if ($("loginForm")) {
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errBox = $("loginErrBox");
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("lgUsername").value.trim(),
+          password: $("lgPassword").value,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.ok) {
+        if (errBox) { errBox.style.display = "block"; errBox.textContent = d.error || "账号或密码错误"; }
+        return;
+      }
+      if (d.token) localStorage.setItem("khorgos_session_token", d.token);
+      $("lgPassword").value = "";
+      $("loginModal").classList.add("hidden");
+      showToast("登录成功", `欢迎回来，${d.user.display_name}（${d.user.role_label}）`);
+      await loadOverview();
+      if (state.activeTab === "enterprise") loadEnterpriseAdminData();
+    } catch (err) {
+      if (errBox) { errBox.style.display = "block"; errBox.textContent = "登录请求异常：" + err.message; }
+    }
+  });
+}
+
+if ($("btnDoLogout")) {
+  $("btnDoLogout").addEventListener("click", async () => {
+    await fetchJSON("/api/auth/logout", { method: "POST" }).catch(() => {});
+    localStorage.removeItem("khorgos_session_token");
+    $("loginModal").classList.add("hidden");
+    showToast("已退出登录", "已切换为访客视图");
+    loadOverview();
+  });
+}
+
+function renderEnterpriseState(ov) {
+  const ent = ov.enterprise || {};
+  const u = ov.current_user || null;
+
+  // 1. White-label company name
+  if (ent.company_short_name || ent.company_name) {
+    const label = ent.company_short_name || ent.company_name;
+    if ($("brandNameText")) $("brandNameText").textContent = label;
+    document.title = ent.company_name || label;
+  }
+  if (ent.company_name && $("qtSeller") && $("qtSeller").value === "霍尔果斯丝路国际物流有限公司") {
+    $("qtSeller").value = ent.company_name;
+  }
+
+  // 2. Company pinned notice banner
+  const nBar = $("companyNoticeBar");
+  if (nBar) {
+    if (ent.company_notice) {
+      nBar.classList.remove("hidden");
+      nBar.innerHTML = `<strong>📢 企业内部通知：</strong><span>${escapeHtml(ent.company_notice)}</span>`;
+    } else {
+      nBar.classList.add("hidden");
+    }
+  }
+
+  // 3. Toolbar user identity button & sidebar user badge
+  if ($("tabUsersCount")) $("tabUsersCount").textContent = ent.user_count || 0;
+  if ($("authStatusText")) {
+    $("authStatusText").textContent = u ? `${u.display_name}` : "员工登录";
+  }
+
+  // 4. Enterprise setup / branding form values
+  if ($("entBootstrapCard")) {
+    $("entBootstrapCard").classList.toggle("hidden", (ent.user_count || 0) > 0);
+  }
+  if ($("entCompanyName") && document.activeElement !== $("entCompanyName")) $("entCompanyName").value = ent.company_name || "";
+  if ($("entShortName") && document.activeElement !== $("entShortName")) $("entShortName").value = ent.company_short_name || "";
+  if ($("entContact") && document.activeElement !== $("entContact")) $("entContact").value = ent.company_contact || "";
+  if ($("entBankInfo") && document.activeElement !== $("entBankInfo")) $("entBankInfo").value = ent.company_bank_info || "";
+  if ($("entNotice") && document.activeElement !== $("entNotice")) $("entNotice").value = ent.company_notice || "";
+  if ($("entRequireLogin")) $("entRequireLogin").checked = Boolean(ent.require_login);
+  if ($("entPublicReadonly")) $("entPublicReadonly").checked = ent.public_readonly !== false;
+}
+
+async function loadEnterpriseAdminData() {
+  const uList = $("entUsersList");
+  const aList = $("entAuditList");
+  try {
+    const [ur, ar] = await Promise.all([
+      fetchJSON("/api/enterprise/users"),
+      fetchJSON(`/api/enterprise/audit?q=${encodeURIComponent($("entAuditSearch")?.value.trim() || "")}`),
+    ]);
+    if (uList) {
+      const users = ur.users || [];
+      if (!users.length) {
+        uList.innerHTML = '<div class="empty-box">暂未创建企业员工账号，可在上方初始化管理员后开始添加</div>';
+      } else {
+        uList.innerHTML = users
+          .map((u) => {
+            const roleCls = u.role === "admin" ? "pill-blue" : u.role === "operator" ? "tag-low" : "pill-neutral";
+            return `
+              <div class="note-item" style="${u.active ? "" : "opacity:0.55;"}">
+                <div class="note-top">
+                  <div>
+                    <span class="status-pill ${roleCls}">${escapeHtml(u.role_label)}</span>
+                    <strong style="margin-left:6px;color:var(--text);">${escapeHtml(u.display_name)}</strong>
+                    <code style="margin-left:6px;font-size:11.5px;color:var(--text-muted);">@${escapeHtml(u.username)}</code>
+                    <span style="margin-left:8px;font-size:12px;color:var(--text-muted);">${escapeHtml(u.department || "")}</span>
+                  </div>
+                  <div class="btn-group">
+                    <button class="btn btn-outline btn-sm" onclick="resetUserPass(${u.id}, '${escapeHtml(u.username)}')">重置密码</button>
+                    <button class="btn btn-outline btn-sm" onclick="toggleUserActive(${u.id}, ${u.active ? 0 : 1})">${u.active ? "停用" : "启用"}</button>
+                    <button class="link-btn" style="color:var(--red)" onclick="deleteEnterpriseUser(${u.id})">删除</button>
+                  </div>
+                </div>
+                <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">
+                  状态：${u.active ? "正常启用" : "已停用"} · 最近登录：${escapeHtml(u.last_login_at || "尚未登录")}
+                </div>
+              </div>`;
+          })
+          .join("");
+      }
+    }
+    if (aList) {
+      const logs = ar.logs || [];
+      if (!logs.length) {
+        aList.innerHTML = '<div class="empty-box">暂无操作审计日志</div>';
+      } else {
+        aList.innerHTML = logs
+          .map(
+            (lg) => `
+            <div class="note-item" style="padding:8px 12px;">
+              <div class="note-top">
+                <div>
+                  <span class="status-pill pill-neutral">${escapeHtml(lg.action)}</span>
+                  <strong style="margin-left:6px;color:var(--text);">${escapeHtml(lg.display_name)}</strong>
+                  <span style="margin-left:6px;font-size:12px;color:var(--brand);">${escapeHtml(lg.target || "")}</span>
+                </div>
+                <span style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(lg.created_at)} · ${escapeHtml(lg.ip_addr || "local")}</span>
+              </div>
+              ${lg.detail ? `<div style="font-size:12px;color:var(--text-sec);margin-top:3px;">${escapeHtml(lg.detail)}</div>` : ""}
+            </div>`
+          )
+          .join("");
+      }
+    }
+  } catch (err) {
+    if (uList) uList.innerHTML = '<div class="empty-box">需要「企业管理员」登录后才能查看与管理员工账号及操作审计日志</div>';
+    if (aList) aList.innerHTML = '<div class="empty-box">仅限「企业管理员」查阅审计日志</div>';
+  }
+}
+
+if ($("entBootstrapForm")) {
+  $("entBootstrapForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const res = await fetch("/api/auth/bootstrap-admin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        company_name: $("bsCompany").value.trim(),
+        username: $("bsUser").value.trim() || "admin",
+        display_name: $("bsName").value.trim() || "企业管理员",
+        password: $("bsPass").value,
+        enable_login: true,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) return showToast("初始化失败", d.error || "", "high");
+    if (d.token) localStorage.setItem("khorgos_session_token", d.token);
+    $("bsPass").value = "";
+    showToast("企业管理员初始化成功", "已自动登录管理员并开启企业权限管理，可立即添加员工");
+    await loadOverview();
+    loadEnterpriseAdminData();
+  });
+}
+
+if ($("entBrandingForm")) {
+  $("entBrandingForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await fetchJSON("/api/enterprise/branding", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          company_name: $("entCompanyName").value.trim(),
+          company_short_name: $("entShortName").value.trim(),
+          company_contact: $("entContact").value.trim(),
+          company_bank_info: $("entBankInfo").value.trim(),
+          company_notice: $("entNotice").value.trim(),
+          enterprise_require_login: $("entRequireLogin").checked,
+          enterprise_public_readonly: $("entPublicReadonly").checked,
+        }),
+      });
+      showToast("企业定制已保存", "公司抬头、置顶公告与权限策略已向全员同步生效");
+      loadOverview();
+    } catch (_) {}
+  });
+}
+
+if ($("entUserForm")) {
+  $("entUserForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetchJSON("/api/enterprise/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("nuUsername").value.trim(),
+          display_name: $("nuDisplay").value.trim(),
+          role: $("nuRole").value,
+          department: $("nuDept").value.trim(),
+          password: $("nuPass").value,
+        }),
+      });
+      if (res.ok) {
+        $("nuUsername").value = "";
+        $("nuDisplay").value = "";
+        $("nuPass").value = "";
+        showToast("已添加企业员工", `账号 @${res.user.username}（${res.user.role_label}）已生效`);
+        loadOverview();
+        loadEnterpriseAdminData();
+      }
+    } catch (err) {
+      showToast("添加失败", err.message, "high");
+    }
+  });
+}
+
+window.toggleUserActive = async (id, active) => {
+  await fetchJSON(`/api/enterprise/users/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ active }),
+  });
+  showToast(active ? "账号已启用" : "账号已停用", "");
+  loadEnterpriseAdminData();
+};
+window.resetUserPass = async (id, uname) => {
+  const np = window.prompt(`为员工 @${uname} 设置新密码（至少4位）：`);
+  if (!np || np.trim().length < 4) return;
+  await fetchJSON(`/api/enterprise/users/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: np.trim() }),
+  });
+  showToast("密码已重置", `员工 @${uname} 请使用新密码登录`);
+};
+window.deleteEnterpriseUser = async (id) => {
+  if (!window.confirm("确认永久删除该员工账号？")) return;
+  await fetchJSON(`/api/enterprise/users/${id}`, { method: "DELETE" });
+  showToast("员工账号已删除", "");
+  loadOverview();
+  loadEnterpriseAdminData();
+};
+if ($("btnRefreshAudit")) $("btnRefreshAudit").addEventListener("click", loadEnterpriseAdminData);
+if ($("entAuditSearch")) $("entAuditSearch").addEventListener("input", () => { clearTimeout(window._audT); window._audT = setTimeout(loadEnterpriseAdminData, 250); });
 if ($("btnRestoreJson") && $("restoreFileInput")) {
   $("btnRestoreJson").addEventListener("click", () => $("restoreFileInput").click());
   $("restoreFileInput").addEventListener("change", async (e) => {
@@ -3169,9 +3483,10 @@ function connectSSE() {
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated" || msg.type === "contact_updated" || msg.type === "order_updated" || msg.type === "quote_updated") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated" || msg.type === "contact_updated" || msg.type === "order_updated" || msg.type === "quote_updated" || msg.type === "enterprise_updated") {
         loadOverview();
         if (state.activeTab === "wechat") loadWechatStatus();
+        if (state.activeTab === "enterprise") loadEnterpriseAdminData();
       }
     } catch (err) {
       console.error("SSE parse error:", err);

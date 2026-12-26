@@ -63,6 +63,11 @@
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
           <span data-i18n="navNotes">现场调度台账</span>
         </button>
+        <button class="nav-item" data-tab="enterprise">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span data-i18n="navEnterprise">企业团队与权限</span>
+          <span id="tabUsersCount" class="nav-count">0</span>
+        </button>
         <button id="navWechatBtn" class="nav-item hidden" data-tab="wechat">
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
           <span data-i18n="navWechat">微信公众号 / 小程序</span>
@@ -140,6 +145,10 @@
               <button type="button" id="btnPrintReport" class="export-menu-item">🖨️ A4 汇报打印 / 另存 PDF</button>
             </div>
           </details>
+          <button id="btnAuthStatus" class="btn btn-outline" title="登录企业员工账号或切换账号">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span id="authStatusText">员工登录</span>
+          </button>
           <button id="btnAlertBell" class="btn btn-outline" title="查看异常预警中心">
             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
             <span data-i18n="btnAlerts">预警</span>
@@ -154,6 +163,9 @@
 
       <!-- Scrollable Main Area -->
       <main class="main-scroll">
+        <!-- v2.3.0: Company-Wide Pinned Notice Banner -->
+        <div id="companyNoticeBar" class="holiday-banner hidden" style="margin-bottom:14px;background:var(--brand-soft);border-color:var(--brand-border);color:#1e3a8a;justify-content:flex-start;gap:8px;"></div>
+
         <!-- TAB 1: OVERVIEW -->
         <section id="panel-overview" class="panel active">
           <!-- Plain-Language Briefing Bar (Clean Editorial Style, Zero AI Glow) -->
@@ -1628,6 +1640,148 @@
             </div>
           </div>
         </section>
+
+        <!-- TAB: ENTERPRISE TEAM, RBAC PERMISSIONS, WHITE-LABEL & AUDIT LOGS (v2.3.0) -->
+        <section id="panel-enterprise" class="panel">
+          <!-- First-Time Admin Bootstrap Card (Visible when user_count == 0) -->
+          <div id="entBootstrapCard" class="card" style="margin-bottom:16px;border-color:var(--brand-border);background:var(--brand-soft);">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title" style="color:var(--brand);">🏢 开启企业多员工协作模式（30 秒初始化管理员）</h2>
+                <p class="card-desc">初始化您的第一个企业管理员账号后，即可为调度员、报关员、业务员、财务/客户分别分配账号与角色权限，并开启全员操作审计日志</p>
+              </div>
+            </div>
+            <form id="entBootstrapForm" class="planner-controls" style="margin-bottom:0;">
+              <label class="field">
+                <span>企业全称（将自动显示于看板与 A4 报价单）</span>
+                <input id="bsCompany" type="text" class="input" placeholder="如：霍尔果斯丝路通国际物流有限公司" />
+              </label>
+              <label class="field">
+                <span>管理员登录账号</span>
+                <input id="bsUser" type="text" class="input" value="admin" required />
+              </label>
+              <label class="field">
+                <span>管理员姓名</span>
+                <input id="bsName" type="text" class="input" value="企业管理员" required />
+              </label>
+              <label class="field">
+                <span>设置管理员密码（至少4位）</span>
+                <input id="bsPass" type="password" class="input" placeholder="输入强密码" required minlength="4" />
+              </label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="submit" class="btn btn-primary" style="width:100%;">初始化企业管理员</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="layout-two-col" style="margin-bottom:16px;">
+            <!-- Left: Enterprise White-Label & Access Policy -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">企业品牌白标定制 &amp; 安全访问策略</h2>
+                  <p class="card-desc">自定义本系统企业抬头、A4 报价单收款账号、全员置顶公告与登录权限策略（仅管理员可修改）</p>
+                </div>
+              </div>
+              <form id="entBrandingForm" class="form-stack">
+                <div class="form-two">
+                  <label class="field">
+                    <span>企业全称（A4 报价单默认卖方与报表抬头）</span>
+                    <input id="entCompanyName" type="text" class="input" placeholder="如：霍尔果斯丝路通国际物流有限公司" />
+                  </label>
+                  <label class="field">
+                    <span>侧边栏系统简称（可选）</span>
+                    <input id="entShortName" type="text" class="input" placeholder="如：丝路通物流中台" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>企业联系方式 / 地址（自动附带在 A4 报价单底部）</span>
+                  <input id="entContact" type="text" class="input" placeholder="如：新疆霍尔果斯亚欧路88号 · 电话 +86-999-879xxxx" />
+                </label>
+                <label class="field">
+                  <span>对外报价单默认收款银行信息（可选）</span>
+                  <input id="entBankInfo" type="text" class="input" placeholder="如：中国银行霍尔果斯支行 账号 xxxx / SWIFT: BKCHCNBJxxx" />
+                </label>
+                <label class="field">
+                  <span>企业内部置顶通知公告（留空不显示，保存后全员实时弹窗/横幅同步）</span>
+                  <input id="entNotice" type="text" class="input" placeholder="如：本周五晚哈方口岸升级系统，请各调度提前锁定 100MRP 排号！" />
+                </label>
+                <div class="check-grid">
+                  <label class="check-item">
+                    <input id="entRequireLogin" type="checkbox" />
+                    <span><strong>开启企业多账号权限保护</strong>（员工登录后按角色分配读写权限）</span>
+                  </label>
+                  <label class="check-item">
+                    <input id="entPublicReadonly" type="checkbox" checked />
+                    <span><strong>允许未登录访客只读看盘</strong>（不泄露运费毛利与编辑权）</span>
+                  </label>
+                </div>
+                <div class="btn-group">
+                  <button type="submit" class="btn btn-primary">保存企业定制与权限策略</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Right: Employee Account Management (RBAC) -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">企业员工账号与角色权限管理</h2>
+                  <p class="card-desc">管理员=全权；调度/业务员=可管订单、报价与台账；只读成员=仅看大盘并自动隐藏成本毛利</p>
+                </div>
+              </div>
+              <form id="entUserForm" class="form-stack" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--border);">
+                <div class="form-three">
+                  <label class="field">
+                    <span>登录账号</span>
+                    <input id="nuUsername" type="text" class="input" placeholder="如：zhangsan" required />
+                  </label>
+                  <label class="field">
+                    <span>员工姓名</span>
+                    <input id="nuDisplay" type="text" class="input" placeholder="如：张调度" required />
+                  </label>
+                  <label class="field">
+                    <span>角色权限</span>
+                    <select id="nuRole" class="input">
+                      <option value="operator">调度 / 业务员（日常读写）</option>
+                      <option value="viewer">只读成员 / 客户（隐藏毛利）</option>
+                      <option value="admin">企业管理员（全权管理）</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-three">
+                  <label class="field">
+                    <span>所属部门</span>
+                    <input id="nuDept" type="text" class="input" value="跨境调度部" placeholder="如：报关部 / 商务部" />
+                  </label>
+                  <label class="field">
+                    <span>初始密码（≥4位）</span>
+                    <input id="nuPass" type="password" class="input" placeholder="输入初始密码" required minlength="4" />
+                  </label>
+                  <div style="display:flex;align-items:flex-end;">
+                    <button type="submit" class="btn btn-primary" style="width:100%;">＋ 添加企业员工</button>
+                  </div>
+                </div>
+              </form>
+              <div id="entUsersList" class="notes-stack" style="max-height:320px;overflow-y:auto;"></div>
+            </div>
+          </div>
+
+          <!-- Bottom Full-Width Card: Enterprise Audit Trail -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">全员操作审计日志（自动留痕 · 随全量 ZIP 第 12 表导出）</h2>
+                <p class="card-desc">自动记录每位员工的登录、新建/推进在途发运、生成报价单及权限变更记录，便于企业内控与追溯</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input id="entAuditSearch" type="search" class="input" style="width:260px;" placeholder="搜索员工姓名、动作或单号..." />
+                <button type="button" id="btnRefreshAudit" class="btn btn-outline btn-sm">刷新日志</button>
+              </div>
+            </div>
+            <div id="entAuditList" class="notes-stack" style="max-height:340px;overflow-y:auto;"></div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -1668,6 +1822,38 @@
           <p>点击窗口关闭按钮会默认最小化至电脑右下角托盘继续监测；出现放号、极端天气或重要新闻会自动弹出系统通知，托盘图标也会出现未读红点提示。</p>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Enterprise Employee Login Modal (v2.3.0) -->
+  <div id="loginModal" class="modal-mask hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog" style="max-width:440px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="loginModalTitle">企业员工账号登录</h2>
+          <p id="loginModalDesc" class="card-desc">登录后自动按角色解锁在途发运、A4 报价与台账协作权限</p>
+        </div>
+        <button id="btnCloseLogin" class="btn btn-outline btn-sm">关闭</button>
+      </div>
+      <div id="loggedInProfileBox" class="hidden" style="margin-top:12px;padding:12px;border-radius:10px;background:var(--subtle-bg);border:1px solid var(--border);">
+        <div style="font-weight:800;font-size:15px;color:var(--text);" id="profName">--</div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;" id="profMeta">--</div>
+        <div class="btn-group" style="margin-top:12px;">
+          <button type="button" id="btnDoLogout" class="btn btn-outline btn-sm" style="color:var(--red);">退出当前账号</button>
+        </div>
+      </div>
+      <form id="loginForm" class="form-stack" style="margin-top:12px;">
+        <label class="field">
+          <span>员工登录账号</span>
+          <input id="lgUsername" type="text" class="input" placeholder="例如：admin 或 zhangsan" required />
+        </label>
+        <label class="field">
+          <span>登录密码</span>
+          <input id="lgPassword" type="password" class="input" placeholder="输入密码" required />
+        </label>
+        <div id="loginErrBox" style="font-size:12px;color:var(--red);font-weight:700;display:none;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">登录工作台</button>
+      </form>
     </div>
   </div>
 

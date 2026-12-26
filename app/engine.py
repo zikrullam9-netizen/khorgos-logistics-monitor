@@ -650,9 +650,19 @@ class MonitorEngine:
             "quote_history": self.db.list_quotes(limit=30),
             "cloud_info": {
                 "cloud_mode": config.is_cloud_server(),
-                "auth_required": bool(config.get_access_key()),
-                "public_readonly": config.is_public_readonly(),
+                "auth_required": bool(config.get_access_key()) or (bool(settings.get("enterprise_require_login")) and self.db.count_users() > 0),
+                "public_readonly": config.is_public_readonly() and bool(settings.get("enterprise_public_readonly", True)),
                 "version": config.APP_VERSION,
+            },
+            "enterprise": {
+                "company_name": settings.get("company_name") or "",
+                "company_short_name": settings.get("company_short_name") or "",
+                "company_contact": settings.get("company_contact") or "",
+                "company_bank_info": settings.get("company_bank_info") or "",
+                "company_notice": settings.get("company_notice") or "",
+                "require_login": bool(settings.get("enterprise_require_login")),
+                "public_readonly": bool(settings.get("enterprise_public_readonly", True)),
+                "user_count": self.db.count_users(),
             },
         }
 
@@ -929,13 +939,14 @@ class MonitorEngine:
             write_csv(
                 zf,
                 "10_在途发运与车队排号台账.csv",
-                ["更新时间", "车牌/箱号", "运输方式", "客户名称", "货物品名", "目的地", "排号日期", "预计到达(ETA)", "当前进度节点", "运费报价(元)", "成本支出(元)", "预估毛利(元)", "备注"],
+                ["更新时间", "车牌/箱号", "运输方式", "客户名称", "货物品名", "目的地", "排号日期", "预计到达(ETA)", "当前进度节点", "运费报价(元)", "成本支出(元)", "预估毛利(元)", "负责员工", "备注"],
                 [
                     [
                         o["updated_at"], o["ref_no"], o["mode"], o["client_name"], o["cargo_desc"],
                         o["destination"], o["slot_date"], o["eta"],
                         ORDER_STAGES[o["stage_idx"]] if 0 <= o["stage_idx"] < len(ORDER_STAGES) else str(o["stage_idx"]),
-                        o["freight_cny"], o.get("cost_cny", 0), round(float(o["freight_cny"] or 0) - float(o.get("cost_cny") or 0), 2), o["note"],
+                        o["freight_cny"], o.get("cost_cny", 0), round(float(o["freight_cny"] or 0) - float(o.get("cost_cny") or 0), 2),
+                        o.get("owner_name", ""), o["note"],
                     ]
                     for o in self.db.list_orders()
                 ],
@@ -944,13 +955,26 @@ class MonitorEngine:
             write_csv(
                 zf,
                 "11_对外报价单历史台账.csv",
-                ["生成时间", "报价单号", "语种模板", "卖方/承运方", "买方/客户", "贸易术语", "运输方式", "结算币种", "人民币总额(元)", "外币报价总额"],
+                ["生成时间", "报价单号", "语种模板", "卖方/承运方", "买方/客户", "贸易术语", "运输方式", "结算币种", "人民币总额(元)", "外币报价总额", "制单员工"],
                 [
                     [
                         q["created_at"], q["quote_no"], q["lang"], q["seller"], q["buyer"],
-                        q["incoterm"], q["mode"], q["currency"], q["total_cny"], q["total_foreign"],
+                        q["incoterm"], q["mode"], q["currency"], q["total_cny"], q["total_foreign"], q.get("owner_name", ""),
                     ]
                     for q in self.db.list_quotes(limit=200)
+                ],
+            )
+            # 12. Enterprise Operation Audit Logs (v2.3.0)
+            write_csv(
+                zf,
+                "12_企业操作审计日志.csv",
+                ["操作时间", "员工账号", "员工姓名", "角色", "动作类型", "操作对象", "详情说明", "来源IP"],
+                [
+                    [
+                        lg["created_at"], lg["username"], lg["display_name"], lg["role"],
+                        lg["action"], lg["target"], lg["detail"], lg["ip_addr"],
+                    ]
+                    for lg in self.db.list_audit_logs(limit=500)
                 ],
             )
 
