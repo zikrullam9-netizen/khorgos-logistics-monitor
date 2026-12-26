@@ -493,7 +493,94 @@ class MonitorEngine:
                     if a:
                         alerts.append(a)
 
+        # 6. 用户自定义精准盯盘规则引擎 (v1.7.0)
+        try:
+            self._evaluate_custom_watch_rules(
+                settings=settings,
+                queue_data=queue_data,
+                fx_data=fx_data,
+                comm_data=comm_data,
+                alerts=alerts,
+            )
+        except Exception as exc:
+            logger.debug("Custom watch rule eval error: %s", exc)
+
         return alerts
+
+    def _evaluate_custom_watch_rules(
+        self,
+        settings: dict[str, Any],
+        queue_data: dict[str, Any],
+        fx_data: dict[str, Any],
+        comm_data: dict[str, Any],
+        alerts: list[dict[str, Any]],
+    ) -> None:
+        rules = self.db.list_watch_rules()
+        if not rules:
+            return
+        hour_bucket = now_bjt_iso()[:13]  # dedup max once per hour per rule
+
+        def cmp_val(actual: float, op: str, thresh: float) -> bool:
+            return actual >= thresh if op == ">=" else actual <= thresh
+
+        fx_by = {r["code"]: r for r in (fx_data.get("rates") or [])}
+        comm_by = {c["symbol"]: c for c in (comm_data.get("items") or [])}
+        ports_by = {p["id"]: p for p in (queue_data.get("ports") or [])}
+
+        for r in rules:
+            if not r.get("enabled"):
+                continue
+            rtype = r.get("rule_type")
+            target = r.get("target", "")
+            op = r.get("operator", ">=")
+            thresh = float(r.get("threshold", 0))
+            extra = r.get("extra", "")
+            title = ""
+            msg = ""
+
+            if rtype == "fx" and target in fx_by:
+                row = fx_by[target]
+                actual = float(row["rate_per_cny"]) if target in ("KZT", "RUB") else float(row["cny_per_unit"])
+                unit_desc = f"1元={actual} {target}" if target in ("KZT", "RUB") else f"1{target}={actual}元"
+                if cmp_val(actual, op, thresh):
+                    title = f"汇率盯盘触发：{target} 达到目标价"
+                    msg = f"当前 {unit_desc}，已满足自定义规则（{target} {op} {thresh}），可留意跨境结汇窗口。"
+
+            elif rtype == "commodity" and target in comm_by:
+                c = comm_by[target]
+                actual = float(c["price"])
+                if cmp_val(actual, op, thresh):
+                    title = f"商品盯盘触发：{c['name_zh']} 达到目标价"
+                    msg = f"{c['name_zh']} 最新价 {actual} {c['unit_zh']}（日涨跌 {c['change_pct']:+.2f}%），已满足规则（{op} {thresh}）。"
+
+            elif rtype == "queue_date" and target in ports_by:
+                p = ports_by[target]
+                days = p.get("days") or []
+                if not extra or extra == "any7":
+                    free_cnt = sum(int(d.get("mrp_1", 0)) + int(d.get("mrp_100", 0)) for d in days[:7])
+                    if cmp_val(float(free_cnt), op, thresh):
+                        title = f"放号盯盘触发：{p['cn_name']} 未来7日放出余号"
+                        msg = f"{p['cn_name']} 未来7日总余号已达 {free_cnt} 个（最早可约 {p.get('first_100mrp_date','--')}），满足规则（{op} {int(thresh)}）。"
+                else:
+                    matched_day = next((d for d in days if extra in str(d.get("date_cn", "")) or extra in str(d.get("date", ""))), None)
+                    if matched_day:
+                        free_cnt = int(matched_day.get("mrp_1", 0)) + int(matched_day.get("mrp_100", 0))
+                        if cmp_val(float(free_cnt), op, thresh):
+                            title = f"指定日期放号触发：{p['cn_name']} {matched_day['date_cn']}"
+                            msg = f"{p['cn_name']} {matched_day['date_cn']} 当前余号 {free_cnt} 个（1 MRP: {matched_day['mrp_1']} / 100 MRP: {matched_day['mrp_100']}），请尽快前往 CarGoRuqsat 抢号！"
+
+            if title:
+                a = self._emit_alert(
+                    settings,
+                    severity="high",
+                    category="watch_rule",
+                    title=title,
+                    message=msg,
+                    fingerprint=f"watch_rule:{r['id']}:{hour_bucket}",
+                )
+                if a:
+                    self.db.mark_watch_rule_triggered(r["id"])
+                    alerts.append(a)
 
     # ---------- Read Models & Exports ----------
     def get_runtime_status(self) -> dict[str, Any]:
@@ -557,6 +644,7 @@ class MonitorEngine:
             "settings": settings,
             "holidays": get_upcoming_holidays(8),
             "db_stats": self.db.get_db_stats(),
+            "watch_rules": self.db.list_watch_rules(),
         }
 
     def build_markdown_brief(self) -> tuple[str, str]:

@@ -331,6 +331,7 @@
 
     <!-- TAB 1: 总览 -->
     <section id="pane-home" class="tab-pane active">
+      <div id="mHolidayCard" class="sum-box c-red" style="display:none;margin-bottom:0;"></div>
       <div class="kpi2" id="mKpiGrid"></div>
 
       <div class="card">
@@ -762,6 +763,13 @@
       try { localStorage.setItem("khorgos_last_snapshot", JSON.stringify(d)); } catch (_) {}
 
       document.getElementById("mSyncTime").textContent = "更新时间：" + (d.updated_at || d.server_time || "--");
+      const hb = d.holidays && d.holidays.banner;
+      const mHol = document.getElementById("mHolidayCard");
+      if (mHol && hb) {
+        mHol.style.display = "block";
+        mHol.className = "sum-box c-" + (hb.level || "blue");
+        mHol.innerHTML = `<div class="sum-tag">${esc(hb.title)}</div><div class="sum-txt" style="font-size:12px;">${esc(hb.advice)}</div>`;
+      }
       const sc = d.corridor_health_score || 0;
       const scEl = document.getElementById("mScorePill");
       scEl.textContent = `畅通评分 ${sc}/100`;

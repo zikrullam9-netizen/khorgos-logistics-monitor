@@ -44,6 +44,8 @@ const ALERT_CAT_LABELS = {
   news: "突发资讯",
   fx: "汇率异动",
   commodity: "商品行情",
+  watch_rule: "自定义盯盘",
+  wechat: "微信日报",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -136,15 +138,11 @@ updateClocks();
 
 // ---------- Sidebar Navigation ----------
 function updatePageTitle() {
-  if (state.activeTab === "planner") {
-    $("pageTitle").textContent = "公铁联运对比与实用工具";
-    $("pageSubtitle").textContent = "中哈公铁时效运费对比 · 双边节假日闭关日历 · ISO 6346 国际箱号校验";
-    return;
-  }
   const map = {
     overview: "pageOverview",
     railway: "pageRailway",
     commodities: "pageCommodities",
+    planner: "pagePlanner",
     news: "pageNews",
     alerts: "pageAlerts",
     notes: "pageNotes",
@@ -169,7 +167,10 @@ function switchTab(tabName) {
   updatePageTitle();
   if (tabName === "news") loadFilteredNews();
   if (tabName === "wechat") loadWechatStatus();
-  if (tabName === "planner") runLogisticsCompare();
+  if (tabName === "planner") {
+    runLogisticsCompare();
+    loadCustomsRef();
+  }
   if (tabName === "settings") loadSystemStatus();
 }
 window.switchTab = switchTab;
@@ -269,6 +270,8 @@ function renderAll(ov) {
   renderFeedHealth(ov);
   renderHolidays(ov.holidays || null);
   renderDbStats(ov.db_stats || null);
+  renderWatchRules(ov.watch_rules || []);
+  refreshWatchTargetOptions();
   loadTrends();
 
   const newsCount = (ov.news_counts && ov.news_counts.all) || (ov.news || []).length;
@@ -1894,6 +1897,252 @@ function triggerZipExport() {
 }
 if ($("btnExportZip")) $("btnExportZip").addEventListener("click", triggerZipExport);
 if ($("btnExportZipSettings")) $("btnExportZipSettings").addEventListener("click", triggerZipExport);
+if ($("btnPrintReport")) {
+  $("btnPrintReport").addEventListener("click", () => {
+    window.open("/api/export/report-html", "_blank");
+    showToast("已打开 A4 汇报打印页", "点击页面右上角「打印 / 另存为 PDF」即可保存高清 PDF 日报");
+  });
+}
+
+// ---------- v1.7.0: Custom Watch Rules Engine ----------
+function refreshWatchTargetOptions() {
+  const typeEl = $("wrType");
+  const targetEl = $("wrTarget");
+  const extraWrap = $("wrExtraWrap");
+  const thrEl = $("wrThreshold");
+  if (!typeEl || !targetEl) return;
+  const tp = typeEl.value;
+  if (extraWrap) extraWrap.style.display = tp === "queue_date" ? "" : "none";
+
+  const prevVal = targetEl.value;
+  if (tp === "queue_date") {
+    const ports = (state.overview?.queue?.ports || [
+      { id: "nur_zholy", cn_name: "努尔饶尔 - 霍尔果斯" },
+      { id: "dostyk", cn_name: "多斯特克 - 阿拉山口" },
+      { id: "bakhty", cn_name: "巴克图 - 巴克图" },
+      { id: "kalzhat", cn_name: "卡拉扎特 - 都拉塔" },
+      { id: "maykapchagay", cn_name: "迈卡普恰盖 - 吉木乃" },
+    ]);
+    targetEl.innerHTML = ports.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.cn_name)}</option>`).join("");
+    if (thrEl && (!thrEl.dataset.userEdited || tp !== typeEl.dataset.prevType)) thrEl.value = "5";
+  } else if (tp === "fx") {
+    const opts = [
+      ["KZT", "1元人民币兑坚戈 (KZT)"],
+      ["USD", "1美元兑人民币 (CNY)"],
+      ["EUR", "1欧元兑人民币 (CNY)"],
+      ["RUB", "1元人民币兑卢布 (RUB)"],
+    ];
+    targetEl.innerHTML = opts.map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+    if (thrEl && tp !== typeEl.dataset.prevType) thrEl.value = "70.0";
+  } else {
+    const comms = state.overview?.commodities?.items || [
+      { symbol: "CU", name_zh: "电解铜", unit_zh: "元/吨" },
+      { symbol: "LC", name_zh: "碳酸锂", unit_zh: "元/吨" },
+      { symbol: "BRENT", name_zh: "布伦特原油", unit_zh: "美元/桶" },
+    ];
+    targetEl.innerHTML = comms.map((c) => `<option value="${escapeHtml(c.symbol)}">${escapeHtml(c.name_zh)} (${escapeHtml(c.unit_zh || "")})</option>`).join("");
+    if (thrEl && tp !== typeEl.dataset.prevType) thrEl.value = comms[0]?.price || "80000";
+  }
+  if (prevVal && Array.from(targetEl.options).some((o) => o.value === prevVal)) {
+    targetEl.value = prevVal;
+  }
+  typeEl.dataset.prevType = tp;
+}
+if ($("wrType")) $("wrType").addEventListener("change", refreshWatchTargetOptions);
+
+function formatWatchRuleText(r) {
+  const opTxt = r.operator === "<=" ? "≤" : "≥";
+  if (r.rule_type === "queue_date") {
+    const portMap = {
+      nur_zholy: "努尔饶尔-霍尔果斯",
+      dostyk: "多斯特克-阿拉山口",
+      bakhty: "巴克图-巴克图",
+      kalzhat: "卡拉扎特-都拉塔",
+      maykapchagay: "迈卡普恰盖-吉木乃",
+    };
+    const dt = r.extra ? `【${r.extra}】` : "【未来7天合计】";
+    return `放号盯盘 · ${portMap[r.target] || r.target} ${dt} 余号 ${opTxt} ${r.threshold} 个`;
+  }
+  if (r.rule_type === "fx") {
+    return `汇率盯盘 · ${r.target} ${opTxt} ${r.threshold}`;
+  }
+  return `商品盯盘 · ${r.label || r.target} 价格 ${opTxt} ${r.threshold}`;
+}
+
+function renderWatchRules(rules) {
+  const box = $("watchRulesList");
+  if (!box) return;
+  if (!rules || !rules.length) {
+    box.innerHTML = '<div class="empty-box">暂无自定义盯盘规则，可在上方一键添加放号、汇率或商品目标价提醒</div>';
+    return;
+  }
+  box.innerHTML = rules
+    .map(
+      (r) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <span class="status-pill ${r.enabled ? "tag-low" : "pill-neutral"}">${r.enabled ? "监测中" : "已暂停"}</span>
+            <strong style="margin-left:8px;color:var(--text);">${escapeHtml(formatWatchRuleText(r))}</strong>
+          </div>
+          <div class="btn-group">
+            <button class="link-btn" onclick="toggleWatchRule(${r.id}, ${!r.enabled})">${r.enabled ? "暂停" : "启用"}</button>
+            <button class="link-btn" style="color:var(--red)" onclick="deleteWatchRule(${r.id})">删除</button>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">
+          创建时间：${escapeHtml(r.created_at)}${r.last_triggered_at ? ` ｜ 最近触发：${escapeHtml(r.last_triggered_at)}` : " ｜ 尚未触发"}
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+if ($("watchRuleForm")) {
+  $("watchRuleForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const tp = $("wrType").value;
+    const sel = $("wrTarget");
+    const target = sel.value;
+    const label = sel.options[sel.selectedIndex]?.textContent || target;
+    await fetchJSON("/api/watch-rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        rule_type: tp,
+        target,
+        operator: $("wrOp").value,
+        threshold: Number($("wrThreshold").value),
+        extra: tp === "queue_date" ? ($("wrExtra")?.value || "").trim() : "",
+        label,
+      }),
+    });
+    if ($("wrExtra")) $("wrExtra").value = "";
+    showToast("已添加自定义盯盘规则", "下次刷新或自动轮询命中阈值时将立即弹窗/微信提醒");
+    loadOverview();
+  });
+}
+
+window.toggleWatchRule = async (id, enabled) => {
+  await fetchJSON(`/api/watch-rules/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  loadOverview();
+};
+window.deleteWatchRule = async (id) => {
+  await fetchJSON(`/api/watch-rules/${id}`, { method: "DELETE" });
+  loadOverview();
+};
+
+// ---------- v1.7.0: Interactive Customs Checklists & HS Code Quick Reference ----------
+const customsState = { loaded: false, hsCodes: [], checklists: {}, activeCl: "road_general", hsQuery: "" };
+
+async function loadCustomsRef() {
+  if (!customsState.loaded) {
+    try {
+      const d = await fetchJSON("/api/tools/customs-ref");
+      customsState.hsCodes = d.hs_codes || [];
+      customsState.checklists = d.checklists || {};
+      customsState.loaded = true;
+    } catch (err) {
+      console.error("Failed to load customs ref:", err);
+      return;
+    }
+  }
+  renderCustomsChecklist();
+  renderHsCodes();
+}
+
+function getChecklistSaved(key) {
+  try {
+    return JSON.parse(localStorage.getItem(`khorgos_cl_${key}`) || "[]");
+  } catch (_) {
+    return [];
+  }
+}
+
+function renderCustomsChecklist() {
+  const box = $("checklistItems");
+  const prog = $("checklistProgress");
+  if (!box) return;
+  const cl = customsState.checklists[customsState.activeCl];
+  if (!cl) return;
+  const saved = new Set(getChecklistSaved(customsState.activeCl));
+  const total = cl.items.length;
+  const done = cl.items.filter((_, idx) => saved.has(idx)).length;
+  if (prog) {
+    prog.textContent = `${cl.title}：已核对 ${done} / ${total} 项${done === total ? " ✓ 单证齐备，可安排发运！" : "（" + cl.desc + "）"}`;
+  }
+  box.innerHTML = cl.items
+    .map(
+      (txt, idx) => `
+      <label class="check-item" style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--subtle-bg);${saved.has(idx) ? "opacity:0.72;text-decoration:line-through;" : ""}">
+        <input type="checkbox" ${saved.has(idx) ? "checked" : ""} onchange="toggleChecklistItem(${idx}, this.checked)" />
+        <span>${escapeHtml(txt)}</span>
+      </label>`
+    )
+    .join("");
+}
+
+window.toggleChecklistItem = (idx, checked) => {
+  const key = customsState.activeCl;
+  const set = new Set(getChecklistSaved(key));
+  if (checked) set.add(idx);
+  else set.delete(idx);
+  localStorage.setItem(`khorgos_cl_${key}`, JSON.stringify(Array.from(set)));
+  renderCustomsChecklist();
+};
+
+document.querySelectorAll("#checklistTabs .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#checklistTabs .seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    customsState.activeCl = btn.dataset.cl;
+    renderCustomsChecklist();
+  });
+});
+if ($("btnResetChecklist")) {
+  $("btnResetChecklist").addEventListener("click", () => {
+    localStorage.removeItem(`khorgos_cl_${customsState.activeCl}`);
+    renderCustomsChecklist();
+    showToast("已重置核对清单", "可以开始新一票货物的单证核对");
+  });
+}
+
+function renderHsCodes() {
+  const box = $("hsCodeList");
+  if (!box) return;
+  const q = customsState.hsQuery.toLowerCase();
+  const list = customsState.hsCodes.filter((it) => !q || `${it.hs} ${it.name} ${it.supervision} ${it.tip}`.toLowerCase().includes(q));
+  if (!list.length) {
+    box.innerHTML = '<div class="empty-box">未找到匹配的 HS 编码或品名</div>';
+    return;
+  }
+  box.innerHTML = list
+    .map(
+      (it) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <span class="status-pill ${it.dir === "进口主力" ? "pill-blue" : "tag-low"}">${escapeHtml(it.dir)}</span>
+            <strong style="margin-left:6px;color:var(--text);">${escapeHtml(it.name)}</strong>
+          </div>
+          <code style="font-weight:800;color:var(--brand);background:var(--brand-soft);padding:2px 7px;border-radius:5px;">HS ${escapeHtml(it.hs)}</code>
+        </div>
+        <div style="font-size:12px;color:var(--text-sec);margin-top:4px;"><strong>监管要点：</strong>${escapeHtml(it.supervision)}</div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">提示：${escapeHtml(it.tip)}</div>
+      </div>`
+    )
+    .join("");
+}
+if ($("hsSearchInput")) {
+  $("hsSearchInput").addEventListener("input", (e) => {
+    customsState.hsQuery = e.target.value.trim();
+    renderHsCodes();
+  });
+}
 
 // ---------- Actions ----------
 $("btnRefresh").addEventListener("click", async () => {
@@ -1949,7 +2198,7 @@ function connectSSE() {
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated") {
         loadOverview();
         if (state.activeTab === "wechat") loadWechatStatus();
       }

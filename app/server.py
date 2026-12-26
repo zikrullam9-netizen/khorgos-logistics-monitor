@@ -14,7 +14,10 @@ from pydantic import BaseModel
 from . import config
 from .analytics import (
     CARGO_TYPES,
+    CUSTOMS_CHECKLISTS,
     DESTINATIONS,
+    KHORGOS_HS_CODES,
+    build_printable_report_html,
     compare_road_vs_rail,
     get_autostart_enabled,
     get_upcoming_holidays,
@@ -78,6 +81,19 @@ class AutostartPatch(BaseModel):
 
 class PruneReq(BaseModel):
     retention_days: int = 90
+
+
+class WatchRuleCreate(BaseModel):
+    rule_type: str
+    target: str
+    operator: str = ">="
+    threshold: float
+    extra: str = ""
+    label: str = ""
+
+
+class WatchRuleToggle(BaseModel):
+    enabled: bool
 
 
 class NoteCreate(BaseModel):
@@ -489,6 +505,7 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             ],
             "wechat_articles": (ov.get("wechat_articles") or [])[:12],
             "executive_summary": build_executive_summary(ov),
+            "holidays": get_upcoming_holidays(4),
         }
 
     @app.get("/api/export/markdown")
@@ -514,6 +531,44 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"
         }
         return Response(content=data, media_type="application/zip", headers=headers)
+
+    @app.get("/api/export/report-html")
+    async def api_export_report_html():
+        ov = engine.get_overview()
+        return HTMLResponse(build_printable_report_html(ov))
+
+    @app.get("/api/tools/customs-ref")
+    async def api_customs_ref():
+        return {"hs_codes": KHORGOS_HS_CODES, "checklists": CUSTOMS_CHECKLISTS}
+
+    @app.get("/api/watch-rules")
+    async def api_list_watch_rules():
+        return {"rules": engine.db.list_watch_rules()}
+
+    @app.post("/api/watch-rules")
+    async def api_add_watch_rule(body: WatchRuleCreate):
+        item = engine.db.add_watch_rule(
+            rule_type=body.rule_type,
+            target=body.target,
+            operator=body.operator,
+            threshold=body.threshold,
+            extra=body.extra,
+            label=body.label,
+        )
+        engine.broadcast("watch_rule_updated", item)
+        return {"ok": True, "rule": item}
+
+    @app.patch("/api/watch-rules/{rule_id}")
+    async def api_toggle_watch_rule(rule_id: int, body: WatchRuleToggle):
+        engine.db.toggle_watch_rule(rule_id, body.enabled)
+        engine.broadcast("watch_rule_updated", {"id": rule_id, "enabled": body.enabled})
+        return {"ok": True}
+
+    @app.delete("/api/watch-rules/{rule_id}")
+    async def api_delete_watch_rule(rule_id: int):
+        engine.db.delete_watch_rule(rule_id)
+        engine.broadcast("watch_rule_updated", {"id": rule_id, "deleted": True})
+        return {"ok": True}
 
     @app.get("/api/trends")
     async def api_trends(limit: int = Query(48, ge=5, le=200)):

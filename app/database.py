@@ -168,6 +168,19 @@ class Database:
                     source_type TEXT DEFAULT 'manual_url'
                 );
                 CREATE INDEX IF NOT EXISTS idx_wx_pub ON wechat_articles(published_at DESC);
+
+                CREATE TABLE IF NOT EXISTS custom_watch_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    rule_type TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    operator TEXT NOT NULL DEFAULT '>=',
+                    threshold REAL NOT NULL,
+                    extra TEXT DEFAULT '',
+                    label TEXT DEFAULT '',
+                    enabled INTEGER DEFAULT 1,
+                    last_triggered_at TEXT DEFAULT ''
+                );
                 """
             )
             # Ensure defaults exist
@@ -837,3 +850,57 @@ class Database:
                 row = conn.execute(f"SELECT COUNT(*) AS c FROM {tbl}").fetchone()
                 counts[tbl] = int(row["c"]) if row else 0
         return {"db_size_kb": size_kb, "counts": counts}
+
+    # ---------- Custom Watch Rules (v1.7.0) ----------
+    def list_watch_rules(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM custom_watch_rules ORDER BY id DESC LIMIT 100").fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["enabled"] = bool(d.get("enabled", 1))
+                out.append(d)
+            return out
+
+    def add_watch_rule(
+        self,
+        rule_type: str,
+        target: str,
+        operator: str,
+        threshold: float,
+        extra: str = "",
+        label: str = "",
+    ) -> dict[str, Any]:
+        ts = now_bjt_iso()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO custom_watch_rules (created_at, rule_type, target, operator, threshold, extra, label, enabled)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                """,
+                (ts, rule_type.strip(), target.strip(), operator.strip(), float(threshold), extra.strip(), label.strip()),
+            )
+            return {
+                "id": cur.lastrowid,
+                "created_at": ts,
+                "rule_type": rule_type.strip(),
+                "target": target.strip(),
+                "operator": operator.strip(),
+                "threshold": float(threshold),
+                "extra": extra.strip(),
+                "label": label.strip(),
+                "enabled": True,
+                "last_triggered_at": "",
+            }
+
+    def toggle_watch_rule(self, rule_id: int, enabled: bool) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE custom_watch_rules SET enabled = ? WHERE id = ?", (1 if enabled else 0, rule_id))
+
+    def mark_watch_rule_triggered(self, rule_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE custom_watch_rules SET last_triggered_at = ? WHERE id = ?", (now_bjt_iso(), rule_id))
+
+    def delete_watch_rule(self, rule_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM custom_watch_rules WHERE id = ?", (rule_id,))

@@ -42,7 +42,7 @@
         </button>
         <button class="nav-item" data-tab="planner">
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="12" y2="14"/><line x1="8" y1="18" x2="16" y2="18"/></svg>
-          <span>公铁对比与工具</span>
+          <span data-i18n="navPlanner">公铁对比与工具</span>
         </button>
         <button class="nav-item" data-tab="news">
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
@@ -126,7 +126,11 @@
           </button>
           <button id="btnExportZip" class="btn btn-outline" title="一键导出全量历史分析数据包（7张Excel CSV + 汇总简报）">
             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>全量数据包</span>
+            <span data-i18n="btnExportZip">全量数据包</span>
+          </button>
+          <button id="btnPrintReport" class="btn btn-outline" title="打开 A4 专业排版日报（一键打印或另存为 PDF）">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span data-i18n="btnPrintPdf">打印 / PDF</span>
           </button>
           <button id="btnAlertBell" class="btn btn-outline" title="查看异常预警中心">
             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
@@ -736,6 +740,38 @@
               </div>
             </div>
           </div>
+
+          <!-- v1.7.0: Interactive Customs Document Checklists + Khorgos HS Code Quick Reference -->
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中哈跨境通关「防漏单证」交互核对清单</h2>
+                  <p class="card-desc">发车或装柜前逐项打钩确认（自动记忆勾选状态），避免口岸查验补单耽误排号</p>
+                </div>
+                <button type="button" id="btnResetChecklist" class="btn btn-outline btn-sm">清空勾选</button>
+              </div>
+              <div class="seg-group" id="checklistTabs" style="margin-bottom:10px;">
+                <button class="seg-btn active" data-cl="road_general">公路整车/TIR</button>
+                <button class="seg-btn" data-cl="rail_ce">中欧/中亚班列</button>
+                <button class="seg-btn" data-cl="auto_export">商品车出口</button>
+                <button class="seg-btn" data-cl="agri_green">果蔬绿通</button>
+              </div>
+              <div id="checklistProgress" style="font-size:12px;font-weight:700;color:var(--brand);margin-bottom:8px;"></div>
+              <div id="checklistItems" class="form-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">霍尔果斯高频进出口 HS 编码与通关监管速查</h2>
+                  <p class="card-desc">快速检索新能源车、光伏、碳酸锂、铜、小麦、鲜苹果等高频货类的 HS 编码与监管要点</p>
+                </div>
+              </div>
+              <input id="hsSearchInput" type="search" class="input" style="width:100%;margin-bottom:10px;" placeholder="搜索品名或 HS 编码（如：8703、汽车、苹果、铜、小麦、光伏）..." />
+              <div id="hsCodeList" class="notes-stack" style="max-height:360px;overflow-y:auto;"></div>
+            </div>
+          </div>
         </section>
 
         <section id="panel-news" class="panel">
@@ -765,11 +801,53 @@
 
         <!-- TAB 3: ALERTS -->
         <section id="panel-alerts" class="panel">
+          <!-- v1.7.0: Custom Precision Watch Rules Engine -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">自定义精准盯盘预警规则（放号 / 汇率 / 商品目标价）</h2>
+                <p class="card-desc">命中条件时自动弹出 Windows 桌面通知并同步触发微信推送（同一规则每小时最多提醒一次防打扰）</p>
+              </div>
+            </div>
+            <form id="watchRuleForm" class="planner-controls" style="margin-bottom:12px;">
+              <label class="field">
+                <span>盯盘类型</span>
+                <select id="wrType" class="input">
+                  <option value="queue_date">口岸放号盯盘</option>
+                  <option value="fx">汇率目标价盯盘</option>
+                  <option value="commodity">商品价格盯盘</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>监测对象</span>
+                <select id="wrTarget" class="input"></select>
+              </label>
+              <label class="field" id="wrExtraWrap">
+                <span>指定日期（留空=未来7天合计）</span>
+                <input id="wrExtra" type="text" class="input" placeholder="如：12月28日 或 留空" />
+              </label>
+              <label class="field">
+                <span>触发条件与目标值</span>
+                <div style="display:flex;gap:6px;">
+                  <select id="wrOp" class="input" style="width:74px;">
+                    <option value=">=">≥</option>
+                    <option value="<=">≤</option>
+                  </select>
+                  <input id="wrThreshold" type="number" step="any" class="input" value="5" required />
+                </div>
+              </label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="submit" class="btn btn-primary" style="width:100%;">添加盯盘规则</button>
+              </div>
+            </form>
+            <div id="watchRulesList" class="notes-stack"></div>
+          </div>
+
           <div class="card">
             <div class="card-head">
               <div>
                 <h2 class="card-title">实时预警与桌面弹窗日志</h2>
-                <p class="card-desc">涵盖排号放号/约满、极端气象、新闻关键词命中与汇率异动 4 类提醒</p>
+                <p class="card-desc">涵盖排号放号/约满、自定义盯盘命中、极端气象、新闻关键词与汇率/商品异动提醒</p>
               </div>
               <div class="btn-group">
                 <button id="btnTestToast" class="btn btn-outline btn-sm">测试桌面弹窗</button>

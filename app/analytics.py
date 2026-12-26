@@ -431,3 +431,271 @@ def set_autostart_enabled(enabled: bool) -> dict[str, Any]:
                 return {"ok": True, "enabled": False, "message": "已关闭 Windows 开机自动启动"}
     except Exception as exc:
         return {"ok": False, "enabled": get_autostart_enabled(), "message": f"设置失败：{exc}"}
+
+
+# =============================================================================
+# 5. 霍尔果斯核心进出口 HS 税则编码速查 & 4 场景通关单证核对清单 (v1.7.0)
+# =============================================================================
+KHORGOS_HS_CODES: list[dict[str, str]] = [
+    {"hs": "8703.80 / 8703.23", "name": "新能源汽车 / 燃油乘用车（商品车出口）", "dir": "出口主力", "supervision": "出口许可证（部分二手车）、3C/出口检验、VIN 车架号清单", "tip": "霍尔果斯公路自驾出口与铁路 JSQ 笼车专列均为全国核心通道，需提前核验哈方 E-PTS 电子车辆护照要求。"},
+    {"hs": "8541.43", "name": "光伏电池组件 / 太阳能发电板", "dir": "出口主力", "supervision": "常规商检与装箱单证，无出口配额", "tip": "中欧班列西通道高频货类，注意防水防震木托熏蒸标识（IPPC）。"},
+    {"hs": "2836.91", "name": "碳酸锂 / 锂电正极化工材料", "dir": "出口主力", "supervision": "危包证 / MSDS 化学品安全技术说明书", "tip": "铁路及公路跨境运输需提前确认危化品运输资质与包装等级。"},
+    {"hs": "7214 / 7208", "name": "螺纹钢 / 热轧卷板（基建钢材）", "dir": "出口主力", "supervision": "原产地证、质检报告、装箱重量明细", "tip": "重货优先考虑中欧/中亚班列 20GP 标箱或敞车，避开公路超限核查。"},
+    {"hs": "0808.10", "name": "鲜苹果 / 新疆特色生鲜果蔬", "dir": "出口主力", "supervision": "出境植物检疫证书、冷链温控记录、出口果园/包装厂注册号", "tip": "走霍尔果斯农副产品「绿色通道」快速查验放行，建议提前锁定 CarGoRuqsat 排号或走巴克图绿通。"},
+    {"hs": "0813.40", "name": "新疆红枣 / 干果坚果", "dir": "出口主力", "supervision": "植物检疫证、食品卫生证、俄语/哈语合规外包装标签", "tip": "进入欧亚经济联盟（EAEU）需加贴 EAC 认证标识。"},
+    {"hs": "5208 / 6109", "name": "新疆棉布 / 纺织服装与百货", "dir": "出口主力", "supervision": "原产地证、发票装箱单、EAEU 轻工 EAC 符合性声明", "tip": "跨境电商与小商品班列主力，单品 SKU 繁多时建议提前做电子归类预申报。"},
+    {"hs": "3901 / 3902 / 3904", "name": "聚乙烯 (PE) / 聚丙烯 (PP) / PVC 树脂", "dir": "出口主力", "supervision": "非危化工鉴定报告、原产地证", "tip": "新疆优势化工产能直供中亚建材与包装厂，铁路散改集成本优势显著。"},
+    {"hs": "7403.11", "name": "精炼电解铜（自哈萨克斯坦进口）", "dir": "进口主力", "supervision": "进口自动许可证（如有）、原产地证、品质/重量检验报告", "tip": "哈萨克斯坦核心大宗进口品类，多经铁路阿腾科里换装入华，关注上期所铜价与中行美元牌价。"},
+    {"hs": "7901 / 7601", "name": "精炼锌锭 / 未锻轧铝（中亚有色金属）", "dir": "进口主力", "supervision": "入境检验检疫、提单/铁路运单、成分化验单", "tip": "通过霍尔果斯「智慧铁路口岸 + 属地快速通关」可大幅压缩口岸滞留。"},
+    {"hs": "1001.99", "name": "哈萨克斯坦小麦 / 食用面粉", "dir": "进口主力", "supervision": "进境动植物检疫许可证、关税配额证、哈方官方植检证、指定监管场地", "tip": "须通过海关总署准入名单内的哈方粮食企业出口，在霍尔果斯进境粮食指定监管场地查验。"},
+    {"hs": "1512 / 1514", "name": "葵花籽油 / 菜籽油（中亚食用植物油）", "dir": "进口主力", "supervision": "境外生产企业 CIFER 注册编号、官方卫生证、中文标签备案", "tip": "液袋集装箱（Flexitank）经中亚班列进口增长极快，入冬需防低温凝固。"},
+    {"hs": "2601.11", "name": "铁矿砂及其精矿（球团）", "dir": "进口主力", "supervision": "放射性检测、品质重量检验证、进口大宗先放后检", "tip": "重质大宗全部依赖铁路口岸，关注阿腾科里换装站大风限吊预警。"},
+]
+
+CUSTOMS_CHECKLISTS: dict[str, dict[str, Any]] = {
+    "road_general": {
+        "title": "公路整车 / TIR 出境核对清单",
+        "desc": "经霍尔果斯公路口岸 ➔ 哈方努尔饶尔（Nur Zholy）出境必备",
+        "items": [
+            "哈萨克斯坦 CarGoRuqsat 电子排号预约确认单（核对车牌号、挂车号与时段）",
+            "国际公路货物运输合同单（CMR 运单）或 TIR 国际公路运输证",
+            "商业发票（Commercial Invoice）与装箱单（Packing List，中/俄或中/英双语）",
+            "中国海关出口报关单及电子放行回执（单一窗口已申报）",
+            "原产地证明书（CO）及收货方要求的 EAC / 质检合格文件",
+            "国际道路运输行车许可证、车辆保险（哈国绿卡）及司机护照/签证核验",
+        ],
+    },
+    "rail_ce": {
+        "title": "中欧 / 中亚班列铁路发运核对清单",
+        "desc": "经霍尔果斯国境站 ➔ 阿腾科里（Altynkol）宽轨换装必备",
+        "items": [
+            "国际铁路货物联运运单（SMGS 运单，仔细核对收发站代码与品名 HS 编码）",
+            "集装箱号 ISO 6346 校验核对无误 + 铅封号拍照留档",
+            "95306 铁路货运平台预申报及「铁路快通」转关审批回执",
+            "双语商业发票、装箱单及箱内货物加固/偏载合格证明（防止阿腾科里甩箱）",
+            "非危鉴定报告 / MSDS（含电池、化工品、液体货类必备）",
+            "木质包装 IPPC 熏蒸标识核查（出口欧洲严查无标原木托盘）",
+        ],
+    },
+    "auto_export": {
+        "title": "国产商品车 / 二手车经霍尔果斯出口核对清单",
+        "desc": "公路笼车/自驾出境或铁路 JSQ 专列出口中亚/俄罗斯",
+        "items": [
+            "整车 VIN 车架号与发动机号逐台核对清册（与报关单 100% 一致）",
+            "新车出口授权书 / 二手车出口许可证及车辆注销/转移登记证明",
+            "车辆合格证、采购发票及新能源车动力电池安全运输声明（UN3171）",
+            "哈方/俄方 SBKTS 车辆安全认证与 E-PTS 电子护照预审资料",
+            "CarGoRuqsat 商品车通道排号（或 JSQ 铁路笼车计划号）确认",
+        ],
+    },
+    "agri_green": {
+        "title": "农副产品 / 新疆鲜果蔬菜「绿色通道」清单",
+        "desc": "高时效冷链生鲜走霍尔果斯 / 巴克图农副绿通专用",
+        "items": [
+            "海关出具的《植物检疫证书》（Phytosanitary Certificate）正本",
+            "出口果园及包装厂海关注册登记编号（确保在哈方/俄方准入清单内）",
+            "冷链车厢预冷达标与全程温度记录仪启动核验",
+            "外包装俄语/哈语品名、产地、净重、生产日期及批号标签核查",
+            "优先核查霍尔果斯与巴克图双口岸实时排号，遇拥堵立即启用备选绿通",
+        ],
+    },
+}
+
+
+# =============================================================================
+# 6. A4 专业汇报打印 / PDF 导出 HTML 生成器 (v1.7.0)
+# =============================================================================
+def build_printable_report_html(ov: dict[str, Any]) -> str:
+    """Build a crisp A4 print-ready executive report page (supports browser Print -> Save as PDF)."""
+    import html as _html
+    from .wechat import build_executive_summary
+
+    esc = _html.escape
+    ts = (ov.get("runtime") or {}).get("last_refresh_at") or ov.get("server_time") or ""
+    score = ov.get("corridor_health_score", "--")
+    q = ov.get("queue") or {}
+    ports = q.get("ports") or []
+    w = ov.get("weather") or {}
+    nodes = w.get("nodes") or []
+    fx = ov.get("fx") or {}
+    fx_rates = fx.get("rates") or []
+    rail = ov.get("railway") or {}
+    rk = rail.get("kpis") or {}
+    rt = rail.get("transfer") or {}
+    comm = ov.get("commodities") or {}
+    comm_items = comm.get("items") or []
+    holidays = get_upcoming_holidays(4)
+    summary_pts = build_executive_summary(ov)
+
+    port_rows = []
+    for p in ports:
+        n7 = (p.get("next7_1mrp_total") or 0) + (p.get("next7_100mrp_total") or 0)
+        port_rows.append(
+            f"<tr><td>{'★ ' if p.get('is_primary') else ''}{esc(str(p.get('cn_name','')))}</td>"
+            f"<td><b>{p.get('congestion_index',0)}/100</b>（{esc(str(p.get('status_label','')))}）</td>"
+            f"<td>{p.get('today_1mrp',0)} / {p.get('today_100mrp',0)}</td>"
+            f"<td>{n7} 个</td><td>{esc(str(p.get('first_100mrp_date','--')))}</td></tr>"
+        )
+
+    comm_rows = []
+    for c in comm_items[:12]:
+        chg = float(c.get("change_pct") or 0)
+        col = "#d92d20" if chg > 0 else ("#0f8a5f" if chg < 0 else "#475569")
+        comm_rows.append(
+            f"<tr><td>{'进口' if c.get('direction')=='import' else '出口'}</td>"
+            f"<td><b>{esc(str(c.get('name_zh','')))}</b></td>"
+            f"<td>{c.get('price')} {esc(str(c.get('unit_zh','')))}</td>"
+            f"<td style='color:{col};font-weight:700;'>{chg:+.2f}%</td>"
+            f"<td>${c.get('price_usd','--')}</td><td>{esc(str(c.get('exchange','')))}</td></tr>"
+        )
+
+    fx_rows = []
+    for r in fx_rates[:5]:
+        fx_rows.append(
+            f"<tr><td><b>{esc(str(r['code']))}</b> {esc(str(r['name']))}</td>"
+            f"<td>1 元 = {r['rate_per_cny']}</td>"
+            f"<td>{r['unit']} {r['code']} = {r['cny_per_unit']} 元</td>"
+            f"<td>{esc(str(r.get('provider','')))}</td></tr>"
+        )
+
+    w_rows = []
+    for n in nodes:
+        w_rows.append(
+            f"<tr><td><b>{esc(str(n.get('name','')))}</b></td>"
+            f"<td>{n.get('temp_c','--')}°C · {esc(str(n.get('weather_desc','')))}</td>"
+            f"<td>阵风 {n.get('gust_kmh','--')} km/h</td>"
+            f"<td>能见度 {n.get('visibility_km','--')} km</td>"
+            f"<td>{esc(str(n.get('risk_label','')))}</td></tr>"
+        )
+
+    sum_blocks = "".join(
+        f"<div class='sum-item'><b>{idx}. {esc(pt['tag'])}：</b>{esc(pt['text'])}</div>"
+        for idx, pt in enumerate(summary_pts, 1)
+    )
+
+    hol_banner = holidays.get("banner")
+    hol_html = (
+        f"<div class='hol-box'><b>节假日与闭关提醒：</b>{esc(hol_banner['title'])} —— {esc(hol_banner['advice'])}</div>"
+        if hol_banner
+        else ""
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>霍尔果斯口岸国际物流监测日报 - {esc(str(ts)[:10])}</title>
+  <style>
+    @page {{ size: A4; margin: 14mm 14mm 14mm 14mm; }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0; padding: 24px;
+      font-family: "Microsoft YaHei", "PingFang SC", -apple-system, sans-serif;
+      color: #111827; background: #eef2f7; font-size: 12.5px; line-height: 1.55;
+    }}
+    .print-bar {{
+      max-width: 820px; margin: 0 auto 14px; display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 16px; background: #0f2b5b; color: #fff; border-radius: 10px;
+    }}
+    .print-bar button {{
+      background: #165dff; color: #fff; border: none; padding: 7px 18px; border-radius: 7px;
+      font-weight: 700; font-size: 13px; cursor: pointer;
+    }}
+    .sheet {{
+      max-width: 820px; margin: 0 auto; background: #fff; padding: 26px 28px;
+      border-radius: 10px; box-shadow: 0 4px 20px rgba(15,23,42,0.08);
+    }}
+    .doc-head {{
+      display: flex; justify-content: space-between; align-items: flex-end;
+      border-bottom: 2.5px solid #0f2b5b; padding-bottom: 12px; margin-bottom: 14px;
+    }}
+    .doc-title {{ font-size: 21px; font-weight: 800; color: #0f2b5b; }}
+    .doc-meta {{ font-size: 11.5px; color: #64748b; text-align: right; }}
+    .hol-box {{
+      padding: 8px 12px; border-radius: 7px; background: #fef2f2; border: 1px solid #fecaca;
+      color: #991b1b; font-size: 12px; margin-bottom: 14px;
+    }}
+    .kpi-strip {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }}
+    .kpi-b {{ border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #f8fafc; }}
+    .kpi-b .l {{ font-size: 11px; color: #64748b; }}
+    .kpi-b .v {{ font-size: 19px; font-weight: 800; color: #0f2b5b; margin-top: 2px; }}
+    h2 {{
+      font-size: 14px; font-weight: 800; color: #0f2b5b; margin: 16px 0 7px;
+      padding-left: 9px; border-left: 4px solid #165dff;
+    }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 10px; }}
+    th, td {{ border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; }}
+    th {{ background: #f1f5f9; font-weight: 700; color: #334155; }}
+    .sum-box {{
+      border: 1.5px solid #93c5fd; background: #f8fbff; border-radius: 8px; padding: 12px 14px; margin-top: 12px;
+    }}
+    .sum-item {{ margin-bottom: 6px; }}
+    .sum-item:last-child {{ margin-bottom: 0; }}
+    .foot {{ margin-top: 16px; padding-top: 8px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #94a3b8; text-align: center; }}
+    @media print {{
+      body {{ background: #fff; padding: 0; }}
+      .print-bar {{ display: none !important; }}
+      .sheet {{ box-shadow: none; padding: 0; max-width: 100%; }}
+    }}
+  </style>
+</head>
+<body>
+  <div class="print-bar">
+    <span>A4 专业汇报排版已就绪（点击右侧按钮可直接打印或选择「另存为 PDF」）</span>
+    <button onclick="window.print()">打印 / 另存为 PDF</button>
+  </div>
+  <div class="sheet">
+    <div class="doc-head">
+      <div>
+        <div class="doc-title">霍尔果斯口岸国际物流全维度监测日报</div>
+        <div style="font-size:12px;color:#475569;margin-top:3px;">公路 CarGoRuqsat 排号 · 中欧班列 · 进出口商品价格 · 走廊气象 · 中行牌价</div>
+      </div>
+      <div class="doc-meta">
+        <div>数据时间（北京时间）：{esc(str(ts))}</div>
+        <div>走廊综合畅通评分：<b>{score} / 100</b></div>
+      </div>
+    </div>
+
+    {hol_html}
+
+    <div class="kpi-strip">
+      <div class="kpi-b"><div class="l">走廊综合畅通评分</div><div class="v">{score}/100</div></div>
+      <div class="kpi-b"><div class="l">霍尔果斯公路拥堵度</div><div class="v">{(q.get('primary') or {}).get('congestion_index','--')}/100</div></div>
+      <div class="kpi-b"><div class="l">中欧（中亚）班列年内累计</div><div class="v">{esc(str(rk.get('ytd_label','9,000+ 列')))}</div></div>
+      <div class="kpi-b"><div class="l">进出口商品实时监测</div><div class="v">{comm.get('count',0)} 种</div></div>
+    </div>
+
+    <h2>一、中哈 5 大公路口岸 CarGoRuqsat 电子排号实况</h2>
+    <table>
+      <thead><tr><th>口岸名称</th><th>拥堵指数 / 状态</th><th>今日余号 (1/100 MRP)</th><th>未来7日总余号</th><th>最早可约 (100 MRP)</th></tr></thead>
+      <tbody>{''.join(port_rows)}</tbody>
+    </table>
+
+    <h2>二、中欧（中亚）班列运行概况</h2>
+    <div style="font-size:12px;margin-bottom:8px;">
+      常态化开行线路 <b>{rk.get('routes_count',91)} 条</b>（覆盖 {rk.get('countries_count',18)} 国 {rk.get('cities_count',46)} 城，含 {rk.get('timetable_routes',4)} 条全程时刻表），日均约 <b>{rk.get('avg_daily_trains','--')} 列</b>；阿腾科里换装站当前状态：<b>{esc(str(rt.get('label','正常高效')))}</b>（{esc(str(rt.get('detail','')))}）。
+    </div>
+
+    <h2>三、重点进出口商品实时价格（节选前 12 种）</h2>
+    <table>
+      <thead><tr><th>方向</th><th>商品名称</th><th>最新报价</th><th>日涨跌幅</th><th>折合美元</th><th>交易所</th></tr></thead>
+      <tbody>{''.join(comm_rows)}</tbody>
+    </table>
+
+    <h2>四、走廊 4 节点实时气象与跨境结算汇率</h2>
+    <table>
+      <thead><tr><th>监测节点</th><th>实时天气</th><th>阵风</th><th>能见度</th><th>通行评级</th></tr></thead>
+      <tbody>{''.join(w_rows)}</tbody>
+    </table>
+    <table>
+      <thead><tr><th>币种</th><th>1 元人民币兑换</th><th>外币折合人民币</th><th>数据源</th></tr></thead>
+      <tbody>{''.join(fx_rows)}</tbody>
+    </table>
+
+    <h2>五、本期霍尔果斯口岸综合研判与操作建议</h2>
+    <div class="sum-box">{sum_blocks}</div>
+
+    <div class="foot">由「霍尔果斯口岸国际物流实时监测中心」自动生成 · 数据实时直连各官方及公开权威接口</div>
+  </div>
+</body>
+</html>"""

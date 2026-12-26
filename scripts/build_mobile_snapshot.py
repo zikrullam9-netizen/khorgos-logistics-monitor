@@ -11,6 +11,7 @@ os.environ["KHORGOS_EDITION"] = "cn"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from app.analytics import get_upcoming_holidays
 from app.database import Database
 from app.engine import MonitorEngine
 from app.notifier import DesktopNotifier
@@ -105,6 +106,7 @@ def build_snapshot(output_path: Path) -> dict:
         ],
         "wechat_articles": (ov.get("wechat_articles") or [])[:12],
         "executive_summary": build_executive_summary(ov),
+        "holidays": get_upcoming_holidays(4),
     }
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
