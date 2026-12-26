@@ -645,6 +645,7 @@ class MonitorEngine:
             "holidays": get_upcoming_holidays(8),
             "db_stats": self.db.get_db_stats(),
             "watch_rules": self.db.list_watch_rules(),
+            "contacts": self.db.list_contacts(),
         }
 
     def build_markdown_brief(self) -> tuple[str, str]:
@@ -904,6 +905,17 @@ class MonitorEngine:
             # 8. Today's Markdown brief
             _, md_txt = self.build_markdown_brief()
             zf.writestr("08_今日口岸综合汇总简报.md", md_txt.encode("utf-8"))
+
+            # 9. Partner contacts directory
+            write_csv(
+                zf,
+                "09_合作车队报关行通讯录.csv",
+                ["更新时间", "公司/联系人", "业务角色", "常跑口岸", "联系电话", "微信/WhatsApp", "备注"],
+                [
+                    [c["updated_at"], c["name"], c["role"], c["port_focus"], c["phone"], c["im_handle"], c["note"]]
+                    for c in self.db.list_contacts()
+                ],
+            )
 
         data = zbuf.getvalue()
         try:

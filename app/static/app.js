@@ -176,6 +176,7 @@ function switchTab(tabName) {
   if (tabName === "planner") {
     runLogisticsCompare();
     loadCustomsRef();
+    runLandedCostCalc();
   }
   if (tabName === "settings") loadSystemStatus();
 }
@@ -274,6 +275,7 @@ function renderAll(ov) {
   renderHolidays(ov.holidays || null);
   renderDbStats(ov.db_stats || null);
   renderWatchRules(ov.watch_rules || []);
+  renderContacts(ov.contacts || []);
   refreshWatchTargetOptions();
   loadTrends();
 
@@ -2056,7 +2058,7 @@ window.deleteWatchRule = async (id) => {
 };
 
 // ---------- v1.7.0: Interactive Customs Checklists & HS Code Quick Reference ----------
-const customsState = { loaded: false, hsCodes: [], checklists: {}, activeCl: "road_general", hsQuery: "" };
+const customsState = { loaded: false, hsCodes: [], checklists: {}, phrases: [], taxPresets: [], activeCl: "road_general", hsQuery: "", phraseLang: "ru", lastTaxQuote: "" };
 
 async function loadCustomsRef() {
   if (!customsState.loaded) {
@@ -2064,6 +2066,8 @@ async function loadCustomsRef() {
       const d = await fetchJSON("/api/tools/customs-ref");
       customsState.hsCodes = d.hs_codes || [];
       customsState.checklists = d.checklists || {};
+      customsState.phrases = d.phrases || [];
+      customsState.taxPresets = d.tax_presets || [];
       customsState.loaded = true;
     } catch (err) {
       console.error("Failed to load customs ref:", err);
@@ -2072,6 +2076,7 @@ async function loadCustomsRef() {
   }
   renderCustomsChecklist();
   renderHsCodes();
+  renderPhrases();
 }
 
 function getChecklistSaved(key) {
@@ -2163,6 +2168,356 @@ if ($("hsSearchInput")) {
   });
 }
 
+// ---------- v1.9.0: Planner Sub-Tabs, Landed Cost Tax Calculator, Multilingual Phrases, Contacts, Ctrl+K Search & Voice Briefing ----------
+document.querySelectorAll("#plannerSubTabs .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const key = btn.dataset.psub;
+    document.querySelectorAll("#plannerSubTabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".psub-pane").forEach((p) => p.classList.toggle("active", p.id === `psub-${key}`));
+    if (key === "tax") runLandedCostCalc();
+    if (key === "customs" || key === "phrases") loadCustomsRef();
+  });
+});
+
+if ($("txPreset")) {
+  $("txPreset").addEventListener("change", () => {
+    const p = (customsState.taxPresets || []).find((x) => x.key === $("txPreset").value);
+    if (p) {
+      if ($("txDutyPct")) $("txDutyPct").value = p.duty_pct;
+      if ($("txVatPct")) $("txVatPct").value = p.vat_pct;
+    }
+    runLandedCostCalc();
+  });
+}
+
+async function runLandedCostCalc() {
+  const wrap = $("taxResultWrap");
+  if (!wrap) return;
+  try {
+    const res = await fetchJSON("/api/tools/landed-cost", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        preset_key: $("txPreset")?.value || "export_kz_general",
+        goods_value_cny: Number($("txGoodsVal")?.value) || 0,
+        freight_cny: Number($("txFreight")?.value) || 0,
+        insurance_cny: Number($("txInsurance")?.value) || 0,
+        broker_fee_cny: Number($("txBroker")?.value) || 0,
+        duty_pct: Number($("txDutyPct")?.value),
+        vat_pct: Number($("txVatPct")?.value),
+        margin_pct: Number($("txMarginPct")?.value) || 0,
+        quantity_tons: Number($("txTons")?.value) || 1,
+      }),
+    });
+    customsState.lastTaxQuote = res.copy_quote_text || "";
+    wrap.innerHTML = `
+      <div class="tax-kpi-grid">
+        <div class="tax-kpi">
+          <div class="tax-kpi-l">预估总税费（关税 ${res.duty_pct}% + VAT ${res.vat_pct}%）</div>
+          <div class="tax-kpi-v" style="color:#d97706;">¥${Number(res.total_tax_cny).toLocaleString("zh-CN")}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">关税 ¥${Number(res.duty_cny).toLocaleString("zh-CN")} · 增值税 ¥${Number(res.vat_cny).toLocaleString("zh-CN")}</div>
+        </div>
+        <div class="tax-kpi">
+          <div class="tax-kpi-l">完税落地总成本（单吨 ¥${Number(res.unit_landed_cny).toLocaleString("zh-CN")}）</div>
+          <div class="tax-kpi-v">¥${Number(res.landed_cost.cny).toLocaleString("zh-CN")}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">$${Number(res.landed_cost.usd).toLocaleString("en-US")} ｜ ${Number(res.landed_cost.kzt).toLocaleString("zh-CN")} ₸</div>
+        </div>
+        <div class="tax-kpi accent">
+          <div class="tax-kpi-l">含 ${res.margin_pct}% 毛利对外报价（单吨 ¥${Number(res.unit_quote_cny).toLocaleString("zh-CN")}）</div>
+          <div class="tax-kpi-v">¥${Number(res.quote.cny).toLocaleString("zh-CN")}</div>
+          <div style="font-size:11px;color:var(--brand);margin-top:2px;">$${Number(res.quote.usd).toLocaleString("en-US")} ｜ ${Number(res.quote.kzt).toLocaleString("zh-CN")} ₸</div>
+        </div>
+        <div class="tax-kpi">
+          <div class="tax-kpi-l">预估毛利 &amp; 卢布折算报价</div>
+          <div class="tax-kpi-v" style="color:#0f8a5f;">¥${Number(res.profit_cny).toLocaleString("zh-CN")}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">卢布报价：${Number(res.quote.rub).toLocaleString("zh-CN")} ₽</div>
+        </div>
+      </div>
+      <pre class="tax-quote-pre">${escapeHtml(res.copy_quote_text)}</pre>
+    `;
+  } catch (err) {
+    wrap.innerHTML = '<div class="empty-box">核算失败，请检查输入金额</div>';
+  }
+}
+
+if ($("taxCalcForm")) {
+  $("taxCalcForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    runLandedCostCalc();
+  });
+}
+if ($("btnCopyTaxQuote")) {
+  $("btnCopyTaxQuote").addEventListener("click", async () => {
+    if (!customsState.lastTaxQuote) await runLandedCostCalc();
+    try {
+      await navigator.clipboard.writeText(customsState.lastTaxQuote);
+      showToast("报价单已复制", "可直接粘贴发给哈方/中亚客户或微信群");
+    } catch (_) {
+      showToast("复制提示", "请直接选中下方报价单文本按 Ctrl+C 复制");
+    }
+  });
+}
+
+// Multilingual operational phrases
+function renderPhrases() {
+  const box = $("phrasesList");
+  if (!box) return;
+  const lang = customsState.phraseLang || "ru";
+  const isRtl = lang === "ug" || lang === "kk_arab";
+  const list = customsState.phrases || [];
+  if (!list.length) {
+    box.innerHTML = '<div class="empty-box">正在加载沟通模板...</div>';
+    return;
+  }
+  box.innerHTML = list
+    .map(
+      (p, idx) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <span class="status-pill pill-blue">${escapeHtml(p.scene)}</span>
+            <strong style="margin-left:6px;color:var(--text);">${escapeHtml(p.title)}</strong>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-sm" onclick="copyPhrase(${idx}, false)">仅复制外语</button>
+            <button class="btn btn-primary btn-sm" onclick="copyPhrase(${idx}, true)">复制双语</button>
+          </div>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-sec);margin-top:6px;">${escapeHtml(p.zh)}</div>
+        <div class="phrase-trans ${isRtl ? "rtl-txt" : ""}">${escapeHtml(p[lang] || p.ru)}</div>
+      </div>`
+    )
+    .join("");
+}
+
+window.copyPhrase = async (idx, bilingual) => {
+  const p = (customsState.phrases || [])[idx];
+  if (!p) return;
+  const target = p[customsState.phraseLang] || p.ru;
+  const txt = bilingual ? `${p.zh}\n\n${target}` : target;
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast("已复制到剪贴板", bilingual ? "已复制中文+外语双语沟通模板" : "已复制外语模板，可直接粘贴发送");
+  } catch (_) {
+    showToast("复制提示", "浏览器限制剪贴板权限，请手动复制文本");
+  }
+};
+
+document.querySelectorAll("#phraseLangTabs .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#phraseLangTabs .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    customsState.phraseLang = btn.dataset.plang;
+    renderPhrases();
+  });
+});
+
+// Partner Contacts Directory
+let contactQuery = "";
+function renderContacts(list) {
+  const box = $("contactsList");
+  if (!box) return;
+  const filtered = (list || []).filter((c) => !contactQuery || `${c.name} ${c.role} ${c.port_focus} ${c.phone} ${c.im_handle} ${c.note}`.toLowerCase().includes(contactQuery.toLowerCase()));
+  if (!filtered.length) {
+    box.innerHTML = '<div class="empty-box">暂无合作通讯录记录，可在左侧登记常用车队、报关行或哈方清关代理</div>';
+    return;
+  }
+  box.innerHTML = filtered
+    .map(
+      (c) => `
+      <div class="note-item">
+        <div class="note-top">
+          <div>
+            <span class="status-pill pill-blue">${escapeHtml(c.role)}</span>
+            <strong style="margin-left:6px;color:var(--text);">${escapeHtml(c.name)}</strong>
+            <span class="status-pill pill-neutral" style="margin-left:6px;">${escapeHtml(c.port_focus || "霍尔果斯")}</span>
+          </div>
+          <button class="link-btn" style="color:var(--red)" onclick="deleteContact(${c.id})">删除</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-sec);margin-top:5px;">
+          ${c.phone ? `📞 ${escapeHtml(c.phone)}` : ""}${c.phone && c.im_handle ? " ｜ " : ""}${c.im_handle ? `💬 ${escapeHtml(c.im_handle)}` : ""}
+        </div>
+        ${c.note ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">${escapeHtml(c.note)}</div>` : ""}
+      </div>`
+    )
+    .join("");
+}
+
+if ($("contactForm")) {
+  $("contactForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("ctName").value.trim();
+    if (!name) return;
+    await fetchJSON("/api/contacts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        role: $("ctRole").value,
+        port_focus: $("ctPort").value.trim() || "霍尔果斯",
+        phone: $("ctPhone").value.trim(),
+        im_handle: $("ctIm").value.trim(),
+        note: $("ctNote").value.trim(),
+      }),
+    });
+    $("ctName").value = "";
+    $("ctPhone").value = "";
+    $("ctIm").value = "";
+    $("ctNote").value = "";
+    showToast("已保存联系人", "该合作方已加入本地通讯录与全量数据包");
+    loadOverview();
+  });
+}
+if ($("contactSearchInput")) {
+  $("contactSearchInput").addEventListener("input", (e) => {
+    contactQuery = e.target.value.trim();
+    renderContacts(state.overview?.contacts || []);
+  });
+}
+window.deleteContact = async (id) => {
+  await fetchJSON(`/api/contacts/${id}`, { method: "DELETE" });
+  loadOverview();
+};
+
+// Voice Briefing Playback (Web Speech API, zero extra binary bloat)
+let isSpeaking = false;
+if ($("btnSpeakBrief")) {
+  $("btnSpeakBrief").addEventListener("click", () => {
+    if (!("speechSynthesis" in window)) {
+      showToast("暂不支持语音播报", "当前系统 WebView 未启用语音合成引擎");
+      return;
+    }
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      isSpeaking = false;
+      $("btnSpeakBrief").textContent = "🔊 语音播报";
+      return;
+    }
+    const text = ($("plainSummaryText")?.textContent || "").replace(/\s+/g, " ").trim();
+    if (!text) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(`霍尔果斯口岸实时播报：${text}`);
+    utter.lang = "zh-CN";
+    utter.rate = 1.08;
+    utter.onend = utter.onerror = () => {
+      isSpeaking = false;
+      if ($("btnSpeakBrief")) $("btnSpeakBrief").textContent = "🔊 语音播报";
+    };
+    isSpeaking = true;
+    $("btnSpeakBrief").textContent = "⏹ 停止播报";
+    window.speechSynthesis.speak(utter);
+  });
+}
+
+// Global Instant Search Modal (Ctrl+K)
+function openGlobalSearch() {
+  const modal = $("globalSearchModal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  loadCustomsRef();
+  const inp = $("globalSearchInput");
+  if (inp) {
+    inp.focus();
+    inp.select();
+  }
+}
+function closeGlobalSearch() {
+  $("globalSearchModal")?.classList.add("hidden");
+}
+if ($("btnGlobalSearch")) $("btnGlobalSearch").addEventListener("click", openGlobalSearch);
+if ($("btnCloseSearch")) $("btnCloseSearch").addEventListener("click", closeGlobalSearch);
+if ($("globalSearchModal")) {
+  $("globalSearchModal").addEventListener("click", (e) => {
+    if (e.target.id === "globalSearchModal") closeGlobalSearch();
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openGlobalSearch();
+  } else if (e.key === "Escape") {
+    closeGlobalSearch();
+  }
+});
+
+function runGlobalSearch(qRaw) {
+  const box = $("globalSearchResults");
+  if (!box) return;
+  const q = (qRaw || "").trim().toLowerCase();
+  if (!q) {
+    box.innerHTML = '<div class="empty-box">输入任意关键词即可跨全站 7 大模块瞬间检索并直达</div>';
+    return;
+  }
+  const ov = state.overview || {};
+  const hits = [];
+
+  (ov.queue?.ports || []).forEach((p) => {
+    if (`${p.cn_name} ${p.region} ${p.status_label}`.toLowerCase().includes(q)) {
+      hits.push({ tag: "公路排号", title: `${p.cn_name}（拥堵 ${p.congestion_index}/100）`, sub: `今日余号 ${p.today_1mrp}/${p.today_100mrp} · 最早可约 ${p.first_100mrp_date}`, tab: "overview" });
+    }
+  });
+  (ov.commodities?.items || []).forEach((c) => {
+    if (`${c.name_zh} ${c.name_en} ${c.name_ug || ""} ${c.name_kk_arab || ""} ${c.symbol} ${c.exchange}`.toLowerCase().includes(q)) {
+      hits.push({ tag: "商品价格", title: `${getCommodityName(c)}：${c.price} ${c.unit_zh} (${c.change_pct >= 0 ? "+" : ""}${c.change_pct}%)`, sub: `${c.exchange} · ≈$${c.price_usd}`, tab: "commodities" });
+    }
+  });
+  (ov.railway?.routes || []).forEach((r) => {
+    if (`${r.name_zh} ${r.corridor} ${r.cargo_focus}`.toLowerCase().includes(q)) {
+      hits.push({ tag: "中欧班列", title: r.name_zh, sub: `${r.corridor} · 时效 ${r.transit_days}`, tab: "railway" });
+    }
+  });
+  (customsState.hsCodes || []).forEach((h) => {
+    if (`${h.hs} ${h.name} ${h.supervision}`.toLowerCase().includes(q)) {
+      hits.push({ tag: "HS编码", title: `HS ${h.hs} · ${h.name}`, sub: h.supervision, tab: "planner", psub: "customs" });
+    }
+  });
+  (ov.contacts || []).forEach((c) => {
+    if (`${c.name} ${c.role} ${c.port_focus} ${c.phone} ${c.note}`.toLowerCase().includes(q)) {
+      hits.push({ tag: "通讯录", title: `${c.name}（${c.role}）`, sub: `${c.port_focus} · ${c.phone || c.im_handle || c.note}`, tab: "notes" });
+    }
+  });
+  (ov.news || []).slice(0, 60).forEach((n) => {
+    if (`${n.title} ${n.source}`.toLowerCase().includes(q)) {
+      hits.push({ tag: "口岸资讯", title: n.title, sub: `${n.source} · ${(n.published_at || "").slice(0, 16)}`, tab: "news", url: n.url });
+    }
+  });
+
+  if (!hits.length) {
+    box.innerHTML = `<div class="empty-box">未找到包含「${escapeHtml(qRaw)}」的内容</div>`;
+    return;
+  }
+  box.innerHTML = hits
+    .slice(0, 20)
+    .map(
+      (h, idx) => `
+      <div class="note-item" style="cursor:pointer;" onclick="jumpSearchHit(${idx})">
+        <div class="note-top">
+          <div><span class="status-pill pill-blue">${escapeHtml(h.tag)}</span> <strong style="margin-left:6px;color:var(--text);">${escapeHtml(h.title)}</strong></div>
+          <span style="font-size:11.5px;color:var(--brand);">直达 →</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">${escapeHtml(h.sub)}</div>
+      </div>`
+    )
+    .join("");
+  window._lastSearchHits = hits.slice(0, 20);
+}
+window.jumpSearchHit = (idx) => {
+  const h = (window._lastSearchHits || [])[idx];
+  if (!h) return;
+  closeGlobalSearch();
+  if (h.url) {
+    window.open(h.url, "_blank", "noopener");
+    return;
+  }
+  switchTab(h.tab || "overview");
+  if (h.psub) {
+    const b = document.querySelector(`#plannerSubTabs .seg-btn[data-psub="${h.psub}"]`);
+    if (b) b.click();
+  }
+};
+if ($("globalSearchInput")) {
+  $("globalSearchInput").addEventListener("input", (e) => runGlobalSearch(e.target.value));
+}
+
 // ---------- Actions ----------
 $("btnRefresh").addEventListener("click", async () => {
   await fetchJSON("/api/refresh", { method: "POST" });
@@ -2217,7 +2572,7 @@ function connectSSE() {
       } else if (msg.type === "alert") {
         showToast(`预警：${msg.data.title}`, msg.data.message, msg.data.severity);
         loadOverview();
-      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated") {
+      } else if (msg.type === "note_added" || msg.type === "note_deleted" || msg.type === "custom_price_updated" || msg.type === "rail_shipment_updated" || msg.type === "wechat_updated" || msg.type === "watch_rule_updated" || msg.type === "contact_updated") {
         loadOverview();
         if (state.activeTab === "wechat") loadWechatStatus();
       }

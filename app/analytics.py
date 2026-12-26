@@ -699,3 +699,174 @@ def build_printable_report_html(ov: dict[str, Any]) -> str:
   </div>
 </body>
 </html>"""
+
+
+# =============================================================================
+# 7. 中哈进出口「关税 + 增值税 + 落地总成本 & 报价」核算模型 (v1.9.0)
+# =============================================================================
+TAX_PRESETS: dict[str, dict[str, Any]] = {
+    "export_kz_general": {"label": "出口哈萨克斯坦 · 普货/机电百货（EAEU 约 5% 关税 + 哈国 12% VAT）", "direction": "export_kz", "duty_pct": 5.0, "vat_pct": 12.0},
+    "export_kz_auto": {"label": "出口哈萨克斯坦 · 商品车/新能源车（参考 15% 关税 + 12% VAT）", "direction": "export_kz", "duty_pct": 15.0, "vat_pct": 12.0},
+    "export_kz_steel": {"label": "出口哈萨克斯坦 · 建材钢材/化工树脂（参考 5% 关税 + 12% VAT）", "direction": "export_kz", "duty_pct": 5.0, "vat_pct": 12.0},
+    "export_kz_agri": {"label": "出口哈萨克斯坦 · 新疆果蔬/农副（参考 3% 关税 + 12% VAT）", "direction": "export_kz", "duty_pct": 3.0, "vat_pct": 12.0},
+    "import_cn_metals": {"label": "自哈国进口入华 · 电解铜/铝/锌矿产（0% 关税 + 中国 13% VAT）", "direction": "import_cn", "duty_pct": 0.0, "vat_pct": 13.0},
+    "import_cn_agri": {"label": "自哈国进口入华 · 小麦/葵花籽油/粮油（参考 1%–9% 关税 + 中国 9% VAT）", "direction": "import_cn", "duty_pct": 5.0, "vat_pct": 9.0},
+}
+
+
+def calculate_landed_cost(
+    overview: dict[str, Any],
+    preset_key: str = "export_kz_general",
+    goods_value_cny: float = 200000.0,
+    freight_cny: float = 18000.0,
+    insurance_cny: float = 500.0,
+    broker_fee_cny: float = 3500.0,
+    duty_pct: float | None = None,
+    vat_pct: float | None = None,
+    margin_pct: float = 12.0,
+    quantity_tons: float = 20.0,
+) -> dict[str, Any]:
+    """Calculate customs duty, VAT, total landed cost, and customer quote across CNY/USD/KZT/RUB."""
+    preset = TAX_PRESETS.get(preset_key, TAX_PRESETS["export_kz_general"])
+    d_pct = float(preset["duty_pct"] if duty_pct is None else duty_pct)
+    v_pct = float(preset["vat_pct"] if vat_pct is None else vat_pct)
+    goods_value_cny = max(0.0, float(goods_value_cny))
+    freight_cny = max(0.0, float(freight_cny))
+    insurance_cny = max(0.0, float(insurance_cny))
+    broker_fee_cny = max(0.0, float(broker_fee_cny))
+    margin_pct = max(0.0, min(80.0, float(margin_pct)))
+    quantity_tons = max(0.01, float(quantity_tons or 1.0))
+
+    # Customs value (CIF / DAP border) = Goods + Freight + Insurance
+    customs_value = goods_value_cny + freight_cny + insurance_cny
+    duty_cny = round(customs_value * (d_pct / 100.0), 2)
+    # Standard VAT base = Customs Value + Duty
+    vat_cny = round((customs_value + duty_cny) * (v_pct / 100.0), 2)
+    total_tax_cny = round(duty_cny + vat_cny, 2)
+    landed_cost_cny = round(customs_value + total_tax_cny + broker_fee_cny, 2)
+    quote_cny = round(landed_cost_cny * (1.0 + margin_pct / 100.0), 2)
+    profit_cny = round(quote_cny - landed_cost_cny, 2)
+    unit_landed_cny = round(landed_cost_cny / quantity_tons, 2)
+    unit_quote_cny = round(quote_cny / quantity_tons, 2)
+
+    # Pull live FX
+    fx_rates = {r["code"]: r for r in (overview.get("fx") or {}).get("rates", [])}
+    kzt_per_cny = float((fx_rates.get("KZT") or {}).get("rate_per_cny") or 68.0)
+    usd_cny = float((fx_rates.get("USD") or {}).get("cny_per_unit") or 6.71)
+    rub_per_cny = float((fx_rates.get("RUB") or {}).get("rate_per_cny") or 12.2)
+
+    def multi_fx(cny: float) -> dict[str, Any]:
+        return {
+            "cny": round(cny, 2),
+            "usd": round(cny / usd_cny, 2) if usd_cny > 0 else 0,
+            "kzt": int(round(cny * kzt_per_cny)),
+            "rub": int(round(cny * rub_per_cny)),
+        }
+
+    q_fx = multi_fx(quote_cny)
+    l_fx = multi_fx(landed_cost_cny)
+    dir_txt = "出口哈萨克斯坦/中亚（DDP/完税落地参考）" if preset["direction"] == "export_kz" else "自哈萨克斯坦进口入华（完税到岸参考）"
+
+    copy_quote_text = (
+        f"【霍尔果斯跨境贸易报价单参考】\n"
+        f"贸易方向：{dir_txt}\n"
+        f"货值：¥{goods_value_cny:,.2f} ｜ 跨境运费+保险：¥{freight_cny + insurance_cny:,.2f}\n"
+        f"预估关税({d_pct}%) + 增值税({v_pct}%)：¥{total_tax_cny:,.2f} ｜ 清关杂费：¥{broker_fee_cny:,.2f}\n"
+        f"完税落地总成本：¥{landed_cost_cny:,.2f}（约 ${l_fx['usd']:,.2f} / {l_fx['kzt']:,} ₸）\n"
+        f"含 {margin_pct}% 毛利对外报价：¥{quote_cny:,.2f} ｜ ${q_fx['usd']:,.2f} ｜ {q_fx['kzt']:,} KZT ｜ {q_fx['rub']:,} RUB\n"
+        f"折合单吨报价：¥{unit_quote_cny:,.2f}/吨（参考汇率 1USD={usd_cny:.4f}CNY，1CNY={kzt_per_cny:.2f}KZT）"
+    )
+
+    return {
+        "preset_label": preset["label"],
+        "direction_text": dir_txt,
+        "duty_pct": d_pct,
+        "vat_pct": v_pct,
+        "margin_pct": margin_pct,
+        "quantity_tons": quantity_tons,
+        "customs_value_cny": round(customs_value, 2),
+        "duty_cny": duty_cny,
+        "vat_cny": vat_cny,
+        "total_tax_cny": total_tax_cny,
+        "broker_fee_cny": broker_fee_cny,
+        "landed_cost": l_fx,
+        "quote": q_fx,
+        "profit_cny": profit_cny,
+        "unit_landed_cny": unit_landed_cny,
+        "unit_quote_cny": unit_quote_cny,
+        "fx_ref": {"usd_cny": round(usd_cny, 4), "kzt_per_cny": round(kzt_per_cny, 2), "rub_per_cny": round(rub_per_cny, 2)},
+        "copy_quote_text": copy_quote_text,
+    }
+
+
+# =============================================================================
+# 8. 中哈跨境高频实战沟通模板（中 / 俄 / 哈老文字 / 哈西里尔 / 维 / 英）(v1.9.0)
+# =============================================================================
+MULTILANG_PHRASES: list[dict[str, str]] = [
+    {
+        "id": "ask_queue_ticket",
+        "title": "催要 CarGoRuqsat 排号确认单与车牌",
+        "scene": "公路发车",
+        "zh": "您好！请尽快发一下本次出境货车的 CarGoRuqsat 电子排号确认单、车牌号和司机联系方式，我们要核对霍尔果斯报关资料。",
+        "ru": "Здравствуйте! Пожалуйста, отправьте подтверждение электронной очереди CarGoRuqsat, номер машины и контакты водителя для сверки таможенных документов на Хоргосе.",
+        "kk_arab": "سالەمەتسىز بە! قورعاس كەدەن قۇجاتتارىن تەكسەرۋ ءۇشىن CarGoRuqsat ەلەكتروندى كەزەك انىقتاماسىن، كولىك ءنومىرىن جانە جۇرگىزۋشى بايلانىس ءنومىرىن تەز جىبەرىڭىزشى.",
+        "kk": "Сәлеметсіз бе! Қорғас кеден құжаттарын тексеру үшін CarGoRuqsat электронды кезек растамасын, көлік нөмірін және жүргізуші байланысын жіберіңізші.",
+        "ug": "ياخشىمۇسىز! قورغاس تاموژنا ماتېرىياللىرىنى سېلىشتۇرۇش ئۈچۈن CarGoRuqsat ئېلېكترونلۇق ئۆچىرەت ئىسپاتى، ماشىنا نومۇرى ۋە شوپۇرنىڭ ئالاقىلىشىش نومۇرىنى تېزرەك ئەۋەتىپ بېرىڭ.",
+        "en": "Hello! Please send the CarGoRuqsat e-queue booking confirmation, truck plate number, and driver contact ASAP so we can verify Khorgos customs documents.",
+    },
+    {
+        "id": "cn_released_go_kz",
+        "title": "中方已放行，通知哈方努尔饶尔清关",
+        "scene": "公路通关",
+        "zh": "通知：我方货物已从中国霍尔果斯海关放行出境，预计很快抵达哈方努尔饶尔口岸，请贵司提前安排哈方清关代理对接。",
+        "ru": "Уведомление: груз выпущен китайской таможней Хоргос и скоро прибудет на пост Нур Жолы. Просим заранее подготовить таможенное оформление со стороны РК.",
+        "kk_arab": "حابارلاما: جۇك جۇڭگو قورعاس كەدەنىنەن وتىپ شىقتى، جۋىق ارادا نۇر جولى بەكەتىنە جەتەدى. قازاقستان جاق كەدەندىك راسىمدەۋدى الدىن الا دايىنداپ قويىڭىزدار.",
+        "kk": "Хабарлама: жүк Қытайдың Қорғас кеденінен өтіп шықты, жақында Нұр Жолы бекетіне жетеді. Қазақстан тарапынан кедендік рәсімдеуді алдын ала дайындаңыз.",
+        "ug": "ئۇقتۇرۇش: يۈك جۇڭگو قورغاس تاموژنىسىدىن ئۆتۈپ چىقتى، پات ئارىدا قازاقىستان نۇرجول ئېغىزىغا يېتىپ بارىدۇ. قازاقىستان تەرەپ تاموژنا رەسمىيىتىنى ئالدىن ئورۇنلاشتۇرۇپ قويۇڭلار.",
+        "en": "Update: Cargo has been released by China Khorgos Customs and is heading to Nur Zholy checkpoint. Please arrange Kazakhstan customs clearance in advance.",
+    },
+    {
+        "id": "divert_port",
+        "title": "霍尔果斯拥堵，协商改道备选口岸分流",
+        "scene": "分流调度",
+        "zh": "目前霍尔果斯 CarGoRuqsat 排号非常紧张，为保证交期不延误，建议这批急货改走阿拉山口/巴克图口岸，请问贵司收货端是否方便配合？",
+        "ru": "Сейчас очередь CarGoRuqsat на Хоргосе сильно перегружена. Чтобы не сорвать сроки, предлагаем перенаправить срочный груз через Достык / Бахты. Подходит ли вам этот вариант?",
+        "kk_arab": "قازىر قورعاستاعى CarGoRuqsat كەزەگى وتە تىعىز. مەرزىمدى كەشىكتىرمەۋ ءۇشىن وسى شۇعىل جۇكتى دوستىق / باقتى وتكەلى ارقىلى جىبەرۋدى ۇسىنامىز، سىزدەرگە قولايلى ما؟",
+        "kk": "Қазір Қорғастағы CarGoRuqsat кезегі өте тығыз. Мерзімді кешіктірмеу үшін бұл шұғыл жүкті Достық / Бахты арқылы жіберуді ұсынамыз, сіздерге ыңғайлы ма?",
+        "ug": "ھازىر قورغاستىكى CarGoRuqsat ئۆچىرىتى بەك جىددىي. ۋاقىتنى كېچىكتۈرمەسلىك ئۈچۈن بۇ جىددىي يۈكنى ئالاتاۋ / باقتى ئېغىزىغا يۆتكەشنى تەۋسىيە قىلىمىز، سىلەرگە قولايلىقمۇ؟",
+        "en": "Khorgos CarGoRuqsat queue is heavily congested right now. To protect delivery time, we recommend diverting this urgent shipment via Dostyk / Bakhty. Does that work for your receiving side?",
+    },
+    {
+        "id": "rail_altynkol_check",
+        "title": "查询阿腾科里换装站宽轨换装进度",
+        "scene": "中欧班列",
+        "zh": "您好！请问我司这批中欧/中亚班列集装箱（箱号见下）在哈方阿腾科里站是否已完成宽轨换装？预计何时发车前往下一站？",
+        "ru": "Здравствуйте! Подскажите, пожалуйста, завершён ли перегруз нашего контейнера (номер ниже) на широкую колею на станции Алтынколь и когда планируется отправка дальше?",
+        "kk_arab": "سالەمەتسىز بە! ءبىزدىڭ كونتەينەر (ءنومىرى تومەندە) التىنكول ستانساسىندا كەڭ تاباندى جولعا اۋىستىرىلىپ بولدى ما؟ كەلەسى بەكەتكە قاشان جونەلتىلەدى؟",
+        "kk": "Сәлеметсіз бе! Біздің контейнер (нөмірі төменде) Алтынкөл станциясында кең табанды жолға ауыстырылып бітті ме? Келесі бекетке қашан жөнелтіледі?",
+        "ug": "ياخشىمۇسىز! بىزنىڭ كونتېينېرىمىز (نومۇرى تۆۋەندە) ئالتۇنكۆل بېكىتىدە كەڭ رېلىسقا ئالماشتۇرۇلۇپ بولدىمۇ؟ كېيىنكى بېكەتكە قاچان يولغا چىقىدۇ؟",
+        "en": "Hello! Could you confirm whether our container (number below) has finished gauge-change transfer at Altynkol station and its estimated departure time?",
+    },
+    {
+        "id": "check_cmr_invoice",
+        "title": "核对商业发票、装箱单与 CMR/SMGS 金额一致",
+        "scene": "单证核对",
+        "zh": "请务必核对随车商业发票、装箱单与 CMR/SMGS 运单上的件数、毛重、净重及 HS 编码完全一致，如有差异请发车前立刻告知修改。",
+        "ru": "Пожалуйста, обязательно проверьте точное совпадение количества мест, веса брутто/нетто и кодов ТН ВЭД в инвойсе, упаковочном листе и CMR/SMGS до отправки машины.",
+        "kk_arab": "جۇك شىقپاس بۇرىن ينۆويس، وراۋ پاراعى جانە CMR/SMGS جۇكقۇجاتىنداعى ورىن سانى، سالماق جانە HS كودتارىنىڭ تولىق سايكەستىگىن تەكسەرىڭىز.",
+        "kk": "Жүк шықпас бұрын инвойс, орау парағы және CMR/SMGS құжаттарындағы орын саны, салмақ және СЭҚ ТН кодтарының толық сәйкестігін тексеріңіз.",
+        "ug": "ماشىنا يولغا چىقىشتىن بۇرۇن سودا تالونى، قاچىلاش تىزىملىكى ۋە CMR/SMGS يۈك تالونىدىكى سان، ئېغىرلىق ۋە HS كودلىرىنىڭ تولۇق بىردەكلىكىنى جەزملەشتۈرۈڭ.",
+        "en": "Please verify that piece count, gross/net weight, and HS codes match 100% across the Commercial Invoice, Packing List, and CMR/SMGS waybill before departure.",
+    },
+    {
+        "id": "holiday_heads_up",
+        "title": "节假日口岸闭关提前备货/锁定排号提醒",
+        "scene": "假期预警",
+        "zh": "温馨提醒：临近中哈法定节假日，霍尔果斯公路口岸将安排闭关或缩减通关时段，请抓紧提前备货、锁号并完成预申报，避免节日期间压车。",
+        "ru": "Напоминаем: в связи с предстоящими праздниками КНР/РК на автопереходе Хоргос возможны выходные и сокращённый график. Просим заранее забронировать очередь и подать декларации.",
+        "kk_arab": "ەسكەرتۋ: قىتاي–قازاقستان مەرەكەسىنە بايلانىستى قورعاس اۆتوكولىك وتكەلى جابىلۋى مۇمكىن. كەزەكتى الدىن الا برونداپ، قۇجاتتاردى ەرتە تاپسىرىڭىزدار.",
+        "kk": "Ескерту: ҚХР–ҚР мерекесіне байланысты Қорғас автоөткелі уақытша жабылуы мүмкін. Кезекті алдын ала брондап, құжаттарды ерте тапсырыңыз.",
+        "ug": "سەمىمىي ئەسكەرتىش: جۇڭگو–قازاقىستان بايرىمى يېقىنلاشقانلىقتىن قورغاس تاشيول ئېغىزى ۋاقىتلىق تاقىلىشى مۇمكىن. ئۆچىرەت نومۇرىنى بالدۇر بېكىتىپ مالنى تەييارلاڭلار.",
+        "en": "Heads-up: Upcoming CN/KZ public holidays may close or restrict Khorgos road checkpoint. Please prepare cargo, lock queue slots, and pre-declare early.",
+    },
+]

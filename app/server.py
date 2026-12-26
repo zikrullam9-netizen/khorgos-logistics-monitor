@@ -17,7 +17,10 @@ from .analytics import (
     CUSTOMS_CHECKLISTS,
     DESTINATIONS,
     KHORGOS_HS_CODES,
+    MULTILANG_PHRASES,
+    TAX_PRESETS,
     build_printable_report_html,
+    calculate_landed_cost,
     compare_road_vs_rail,
     get_autostart_enabled,
     get_upcoming_holidays,
@@ -94,6 +97,27 @@ class WatchRuleCreate(BaseModel):
 
 class WatchRuleToggle(BaseModel):
     enabled: bool
+
+
+class LandedCostReq(BaseModel):
+    preset_key: str = "export_kz_general"
+    goods_value_cny: float = 200000.0
+    freight_cny: float = 18000.0
+    insurance_cny: float = 500.0
+    broker_fee_cny: float = 3500.0
+    duty_pct: float | None = None
+    vat_pct: float | None = None
+    margin_pct: float = 12.0
+    quantity_tons: float = 20.0
+
+
+class ContactCreate(BaseModel):
+    name: str
+    role: str = "跨境车队"
+    port_focus: str = "霍尔果斯"
+    phone: str = ""
+    im_handle: str = ""
+    note: str = ""
 
 
 class NoteCreate(BaseModel):
@@ -539,7 +563,53 @@ def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
 
     @app.get("/api/tools/customs-ref")
     async def api_customs_ref():
-        return {"hs_codes": KHORGOS_HS_CODES, "checklists": CUSTOMS_CHECKLISTS}
+        return {
+            "hs_codes": KHORGOS_HS_CODES,
+            "checklists": CUSTOMS_CHECKLISTS,
+            "phrases": MULTILANG_PHRASES,
+            "tax_presets": [{"key": k, **v} for k, v in TAX_PRESETS.items()],
+        }
+
+    @app.post("/api/tools/landed-cost")
+    async def api_landed_cost(body: LandedCostReq):
+        ov = engine.get_overview()
+        return calculate_landed_cost(
+            ov,
+            preset_key=body.preset_key,
+            goods_value_cny=body.goods_value_cny,
+            freight_cny=body.freight_cny,
+            insurance_cny=body.insurance_cny,
+            broker_fee_cny=body.broker_fee_cny,
+            duty_pct=body.duty_pct,
+            vat_pct=body.vat_pct,
+            margin_pct=body.margin_pct,
+            quantity_tons=body.quantity_tons,
+        )
+
+    @app.get("/api/contacts")
+    async def api_list_contacts():
+        return {"contacts": engine.db.list_contacts()}
+
+    @app.post("/api/contacts")
+    async def api_add_contact(body: ContactCreate):
+        if not body.name.strip():
+            return JSONResponse({"error": "联系人或公司名称不能为空"}, status_code=400)
+        item = engine.db.add_contact(
+            name=body.name,
+            role=body.role,
+            port_focus=body.port_focus,
+            phone=body.phone,
+            im_handle=body.im_handle,
+            note=body.note,
+        )
+        engine.broadcast("contact_updated", item)
+        return {"ok": True, "contact": item}
+
+    @app.delete("/api/contacts/{item_id}")
+    async def api_delete_contact(item_id: int):
+        engine.db.delete_contact(item_id)
+        engine.broadcast("contact_updated", {"id": item_id, "deleted": True})
+        return {"ok": True}
 
     @app.get("/api/watch-rules")
     async def api_list_watch_rules():

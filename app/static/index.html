@@ -103,6 +103,10 @@
         </div>
 
         <div class="toolbar-actions">
+          <button id="btnGlobalSearch" class="btn btn-outline" title="全局速查口岸排号、商品、班列、HS编码与资讯 (Ctrl+K)">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>速查 Ctrl+K</span>
+          </button>
           <select id="langSelect" class="input lang-select" style="min-width:145px;" title="切换界面语言 / تىل ئالماشتۇرۇش / ءتىل اۋىستىرۋ">
             <option value="zh">简体中文</option>
             <option value="ug">ئۇيغۇرچە</option>
@@ -122,18 +126,17 @@
           <button id="btnTogglePause" class="btn btn-outline" title="暂停或恢复自动定时轮询">
             <span data-i18n="btnPause">暂停轮询</span>
           </button>
-          <button id="btnExportMd" class="btn btn-outline" title="导出今日汇总简报">
-            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span data-i18n="btnExport">导出简报</span>
-          </button>
-          <button id="btnExportZip" class="btn btn-outline" title="一键导出全量历史分析数据包（7张Excel CSV + 汇总简报）">
-            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span data-i18n="btnExportZip">全量数据包</span>
-          </button>
-          <button id="btnPrintReport" class="btn btn-outline" title="打开 A4 专业排版日报（一键打印或另存为 PDF）">
-            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-            <span data-i18n="btnPrintPdf">打印 / PDF</span>
-          </button>
+          <details class="export-dropdown" id="exportDropdown">
+            <summary class="btn btn-outline" title="导出 Markdown 简报、全量历史 ZIP 数据包或 A4 PDF 打印页">
+              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span data-i18n="btnExport">导出 / PDF</span> ▾
+            </summary>
+            <div class="export-menu">
+              <button type="button" id="btnExportMd" class="export-menu-item">📄 导出今日汇总简报 (.md)</button>
+              <button type="button" id="btnExportZip" class="export-menu-item">📦 导出全量历史数据包 (.zip)</button>
+              <button type="button" id="btnPrintReport" class="export-menu-item">🖨️ A4 汇报打印 / 另存 PDF</button>
+            </div>
+          </details>
           <button id="btnAlertBell" class="btn btn-outline" title="查看异常预警中心">
             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
             <span data-i18n="btnAlerts">预警</span>
@@ -156,6 +159,7 @@
               <div class="brief-header">
                 <span class="brief-badge" data-i18n="briefBadge">今日口岸速览</span>
                 <span class="brief-time" id="summaryUpdateTag">实时计算中</span>
+                <button type="button" id="btnSpeakBrief" class="btn btn-outline btn-sm" style="padding:2px 10px;font-size:11.5px;" title="语音朗读今日口岸拥堵、分流、班列与汇率简报">🔊 语音播报</button>
               </div>
               <p class="brief-text" id="plainSummaryText">
                 正在同步霍尔果斯口岸排号、天气、汇率与最新资讯...
@@ -662,8 +666,16 @@
         </section>
 
         <!-- TAB 2: NEWS -->
-        <!-- TAB: ROAD VS RAIL PLANNER, HOLIDAYS & ISO 6346 TOOLS -->
+        <!-- TAB: ROAD VS RAIL PLANNER, LANDED COST TAX, CUSTOMS TOOLS & MULTILANG PHRASES -->
         <section id="panel-planner" class="panel">
+          <div class="seg-group" id="plannerSubTabs" style="margin-bottom:14px;">
+            <button class="seg-btn active" data-psub="compare">1. 公铁成本对比 &amp; 节假日</button>
+            <button class="seg-btn" data-psub="tax">2. 关税与落地报价核算</button>
+            <button class="seg-btn" data-psub="customs">3. 防漏单证 &amp; HS 编码</button>
+            <button class="seg-btn" data-psub="phrases">4. 多语沟通模板一键复制</button>
+          </div>
+
+          <div id="psub-compare" class="psub-pane active">
           <div class="card">
             <div class="card-head">
               <div>
@@ -742,7 +754,74 @@
               </div>
             </div>
           </div>
+          </div><!-- /psub-compare -->
 
+          <!-- SUB-TAB 2: LANDED COST & CUSTOMS TAX CALCULATOR -->
+          <div id="psub-tax" class="psub-pane">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中哈进出口「关税 + 增值税 + 落地报价」全成本核算器</h2>
+                  <p class="card-desc">自动按中行实时汇率折算 人民币 / 美元 / 坚戈 / 卢布 四币种，算出完税成本与含利润报价单（支持一键复制发客户）</p>
+                </div>
+                <button type="button" id="btnCopyTaxQuote" class="btn btn-primary btn-sm">一键复制报价单</button>
+              </div>
+              <form id="taxCalcForm" class="form-stack">
+                <div class="form-two">
+                  <label class="field">
+                    <span>贸易方向与税率预设（可手动微调）</span>
+                    <select id="txPreset" class="input">
+                      <option value="export_kz_general">出口哈萨克斯坦 · 普货/机电百货（5%关税 + 12%VAT）</option>
+                      <option value="export_kz_auto">出口哈萨克斯坦 · 商品车/新能源车（15%关税 + 12%VAT）</option>
+                      <option value="export_kz_steel">出口哈萨克斯坦 · 建材钢材/化工树脂（5%关税 + 12%VAT）</option>
+                      <option value="export_kz_agri">出口哈萨克斯坦 · 新疆果蔬/农副（3%关税 + 12%VAT）</option>
+                      <option value="import_cn_metals">自哈国进口入华 · 电解铜/铝/锌矿产（0%关税 + 13%VAT）</option>
+                      <option value="import_cn_agri">自哈国进口入华 · 小麦/葵花籽油/粮油（5%关税 + 9%VAT）</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>出厂 / FOB 货值（人民币元）</span>
+                    <input id="txGoodsVal" type="number" class="input" value="200000" min="0" step="5000" />
+                  </label>
+                </div>
+                <div class="planner-controls" style="margin-bottom:4px;">
+                  <label class="field">
+                    <span>跨境运费（元）</span>
+                    <input id="txFreight" type="number" class="input" value="18000" min="0" step="500" />
+                  </label>
+                  <label class="field">
+                    <span>保险费（元）</span>
+                    <input id="txInsurance" type="number" class="input" value="500" min="0" step="100" />
+                  </label>
+                  <label class="field">
+                    <span>报关/清关杂费（元）</span>
+                    <input id="txBroker" type="number" class="input" value="3500" min="0" step="200" />
+                  </label>
+                  <label class="field">
+                    <span>关税(%) / 增值税(%)</span>
+                    <div style="display:flex;gap:6px;">
+                      <input id="txDutyPct" type="number" class="input" value="5" min="0" max="60" step="0.5" title="关税税率%" />
+                      <input id="txVatPct" type="number" class="input" value="12" min="0" max="30" step="0.5" title="增值税率%" />
+                    </div>
+                  </label>
+                  <label class="field">
+                    <span>毛利率(%) / 吨数</span>
+                    <div style="display:flex;gap:6px;">
+                      <input id="txMarginPct" type="number" class="input" value="12" min="0" max="80" step="1" title="目标毛利率%" />
+                      <input id="txTons" type="number" class="input" value="20" min="0.1" step="1" title="货物吨数" />
+                    </div>
+                  </label>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary">重新核算落地成本与报价</button>
+                </div>
+              </form>
+              <div id="taxResultWrap" style="margin-top:14px;"></div>
+            </div>
+          </div><!-- /psub-tax -->
+
+          <!-- SUB-TAB 3: CUSTOMS CHECKLISTS & HS CODES -->
+          <div id="psub-customs" class="psub-pane">
           <!-- v1.7.0: Interactive Customs Document Checklists + Khorgos HS Code Quick Reference -->
           <div class="layout-two-col">
             <div class="card">
@@ -774,6 +853,27 @@
               <div id="hsCodeList" class="notes-stack" style="max-height:360px;overflow-y:auto;"></div>
             </div>
           </div>
+          </div><!-- /psub-customs -->
+
+          <!-- SUB-TAB 4: MULTILINGUAL CROSS-BORDER PHRASES -->
+          <div id="psub-phrases" class="psub-pane">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中哈跨境高频沟通多语模板（一键复制发微信 / WhatsApp）</h2>
+                  <p class="card-desc">选择对方语言后，点击任意场景右侧「复制双语」即可直接粘贴发给哈方司机、清关代理或货代</p>
+                </div>
+                <div class="seg-group" id="phraseLangTabs">
+                  <button class="seg-btn active" data-plang="ru">俄语 Русский</button>
+                  <button class="seg-btn" data-plang="kk_arab">哈语·国内 قازاقشا</button>
+                  <button class="seg-btn" data-plang="kk">哈语·西里尔 Қазақша</button>
+                  <button class="seg-btn" data-plang="ug">维吾尔语 ئۇيغۇرچە</button>
+                  <button class="seg-btn" data-plang="en">English</button>
+                </div>
+              </div>
+              <div id="phrasesList" class="notes-stack"></div>
+            </div>
+          </div><!-- /psub-phrases -->
         </section>
 
         <section id="panel-news" class="panel">
@@ -905,6 +1005,68 @@
                 </div>
               </div>
               <div id="notesList" class="notes-stack"></div>
+            </div>
+          </div>
+
+          <!-- v1.9.0: Partner Contacts Directory (Trucking / Customs Broker / KZ Agent / Rail Forwarder) -->
+          <div class="layout-two-col" style="margin-top:16px;">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">合作车队 / 报关行 / 哈方清关通讯录登记</h2>
+                  <p class="card-desc">保存常用跨境车队、报关行、阿腾科里货代与客户联系方式（导出全量 ZIP 时自动打包）</p>
+                </div>
+              </div>
+              <form id="contactForm" class="form-stack">
+                <div class="form-two">
+                  <label class="field">
+                    <span>公司 / 联系人名称</span>
+                    <input id="ctName" type="text" class="input" placeholder="如：伊犁丝路车队 · 张经理" required />
+                  </label>
+                  <label class="field">
+                    <span>业务角色</span>
+                    <select id="ctRole" class="input">
+                      <option value="跨境车队">跨境车队</option>
+                      <option value="中方报关行">中方报关行</option>
+                      <option value="哈方清关代理">哈方清关代理</option>
+                      <option value="中欧班列货代">中欧班列货代</option>
+                      <option value="海外仓/收货方">海外仓/收货方</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-three">
+                  <label class="field">
+                    <span>主营口岸</span>
+                    <input id="ctPort" type="text" class="input" value="霍尔果斯" placeholder="霍尔果斯 / 阿拉山口" />
+                  </label>
+                  <label class="field">
+                    <span>联系电话</span>
+                    <input id="ctPhone" type="text" class="input" placeholder="+86 / +7 ..." />
+                  </label>
+                  <label class="field">
+                    <span>微信 / WhatsApp</span>
+                    <input id="ctIm" type="text" class="input" placeholder="微信号或 WA" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>运价/合作备注</span>
+                  <input id="ctNote" type="text" class="input" placeholder="如：冷链车专跑阿拉木图，响应快，可开专票" />
+                </label>
+                <div>
+                  <button type="submit" class="btn btn-primary">保存到通讯录</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">常用合作通讯录</h2>
+                  <p class="card-desc">支持按名称、角色、口岸或手机号快速检索</p>
+                </div>
+              </div>
+              <input id="contactSearchInput" type="search" class="input" style="width:100%;margin-bottom:10px;" placeholder="搜索联系人、角色、口岸或备注..." />
+              <div id="contactsList" class="notes-stack"></div>
             </div>
           </div>
         </section>
@@ -1239,6 +1401,21 @@
           <div class="guide-title">6. 托盘后台监测与弹窗</div>
           <p>点击窗口关闭按钮会默认最小化至电脑右下角托盘继续监测；出现放号、极端天气或重要新闻会自动弹出系统通知，托盘图标也会出现未读红点提示。</p>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Instant Search Modal (Ctrl+K) -->
+  <div id="globalSearchModal" class="modal-mask hidden" role="dialog" aria-modal="true">
+    <div class="modal-dialog" style="max-width:700px;">
+      <div class="modal-head">
+        <div style="flex:1;margin-right:10px;">
+          <input id="globalSearchInput" type="search" class="input" style="width:100%;font-size:15px;padding:10px 14px;" placeholder="全局速查：输入口岸、商品、HS编码、班列、新闻或联系人（如：铜、8703、阿拉山口、苹果）..." />
+        </div>
+        <button id="btnCloseSearch" class="btn btn-outline btn-sm">关闭 ESC</button>
+      </div>
+      <div id="globalSearchResults" class="notes-stack" style="max-height:460px;overflow-y:auto;margin-top:10px;">
+        <div class="empty-box">输入任意关键词即可跨全站 7 大模块瞬间检索并直达</div>
       </div>
     </div>
   </div>

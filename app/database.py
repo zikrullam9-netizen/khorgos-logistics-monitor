@@ -181,6 +181,17 @@ class Database:
                     enabled INTEGER DEFAULT 1,
                     last_triggered_at TEXT DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS partner_contacts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    updated_at TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT '跨境车队',
+                    port_focus TEXT DEFAULT '霍尔果斯',
+                    phone TEXT DEFAULT '',
+                    im_handle TEXT DEFAULT '',
+                    note TEXT DEFAULT ''
+                );
                 """
             )
             # Ensure defaults exist
@@ -904,3 +915,42 @@ class Database:
     def delete_watch_rule(self, rule_id: int) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM custom_watch_rules WHERE id = ?", (rule_id,))
+
+    # ---------- Partner Contacts Directory (v1.9.0) ----------
+    def list_contacts(self) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT * FROM partner_contacts ORDER BY id DESC LIMIT 200").fetchall()
+            return [dict(r) for r in rows]
+
+    def add_contact(
+        self,
+        name: str,
+        role: str = "跨境车队",
+        port_focus: str = "霍尔果斯",
+        phone: str = "",
+        im_handle: str = "",
+        note: str = "",
+    ) -> dict[str, Any]:
+        ts = now_bjt_iso()
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO partner_contacts (updated_at, name, role, port_focus, phone, im_handle, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ts, name.strip(), role.strip(), port_focus.strip(), phone.strip(), im_handle.strip(), note.strip()),
+            )
+            return {
+                "id": cur.lastrowid,
+                "updated_at": ts,
+                "name": name.strip(),
+                "role": role.strip(),
+                "port_focus": port_focus.strip(),
+                "phone": phone.strip(),
+                "im_handle": im_handle.strip(),
+                "note": note.strip(),
+            }
+
+    def delete_contact(self, item_id: int) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM partner_contacts WHERE id = ?", (item_id,))
