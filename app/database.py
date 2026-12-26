@@ -684,3 +684,156 @@ class Database:
     def delete_wechat_article(self, item_id: int) -> None:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM wechat_articles WHERE id = ?", (item_id,))
+
+    # ---------- Historical Trends, Meta Flags & Auto Pruning (v1.6.0) ----------
+    def get_meta_flag(self, key: str, default: str = "") -> str:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (f"__meta_{key}",)).fetchone()
+            return str(row["value"]) if row else default
+
+    def set_meta_flag(self, key: str, value: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+                """,
+                (f"__meta_{key}", str(value), now_bjt_iso()),
+            )
+
+    def get_history_trends(self, limit: int = 48) -> dict[str, Any]:
+        """Return clean chronological time-series for queue congestion, FX rates, and 27 commodities."""
+        with self._lock, self._connect() as conn:
+            q_rows = conn.execute(
+                """
+                SELECT fetched_at, primary_congestion, primary_today_1mrp, primary_today_100mrp,
+                       primary_next7_1mrp, primary_next7_100mrp, payload_json
+                FROM queue_snapshots ORDER BY id DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+
+            fx_rows = conn.execute(
+                """
+                SELECT fetched_at, cny_kzt, cny_usd, cny_eur, cny_rub
+                FROM fx_snapshots ORDER BY id DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+
+            c_rows = conn.execute(
+                """
+                SELECT fetched_at, payload_json
+                FROM commodity_snapshots ORDER BY id DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+
+        queue_series: list[dict[str, Any]] = []
+        for r in reversed(q_rows):
+            best_alt_cong = None
+            best_alt_name = ""
+            try:
+                pl = json.loads(r["payload_json"])
+                alts = [p for p in (pl.get("ports") or []) if not p.get("is_primary")]
+                if alts:
+                    ba = min(alts, key=lambda x: x.get("congestion_index", 99))
+                    best_alt_cong = ba.get("congestion_index")
+                    best_alt_name = ba.get("cn_name", "")
+            except Exception:
+                pass
+            queue_series.append({
+                "at": r["fetched_at"],
+                "label": r["fetched_at"][5:16],
+                "khorgos_congestion": r["primary_congestion"],
+                "khorgos_next7": (r["primary_next7_1mrp"] or 0) + (r["primary_next7_100mrp"] or 0),
+                "best_alt_congestion": best_alt_cong,
+                "best_alt_name": best_alt_name,
+            })
+
+        fx_series: list[dict[str, Any]] = []
+        for r in reversed(fx_rows):
+            cny_usd = r["cny_usd"]
+            usd_cny = round(1.0 / cny_usd, 4) if cny_usd and cny_usd > 0 else None
+            cny_eur = r["cny_eur"]
+            eur_cny = round(1.0 / cny_eur, 4) if cny_eur and cny_eur > 0 else None
+            fx_series.append({
+                "at": r["fetched_at"],
+                "label": r["fetched_at"][5:16],
+                "kzt": round(r["cny_kzt"], 2) if r["cny_kzt"] else None,
+                "usd_cny": usd_cny,
+                "eur_cny": eur_cny,
+                "rub": round(r["cny_rub"], 2) if r["cny_rub"] else None,
+            })
+
+        # Build commodity series indexed by symbol
+        comm_by_sym: dict[str, list[dict[str, Any]]] = {}
+        comm_meta: dict[str, dict[str, str]] = {}
+        for r in reversed(c_rows):
+            try:
+                pl = json.loads(r["payload_json"])
+                for it in pl.get("items") or []:
+                    sym = it.get("symbol") or it.get("code")
+                    if not sym:
+                        continue
+                    comm_meta[sym] = {
+                        "symbol": sym,
+                        "name_zh": it.get("name_zh", sym),
+                        "unit_zh": it.get("unit_zh", ""),
+                        "direction": it.get("direction", "import"),
+                    }
+                    comm_by_sym.setdefault(sym, []).append({
+                        "at": r["fetched_at"],
+                        "label": r["fetched_at"][5:16],
+                        "price": it.get("price"),
+                        "change_pct": it.get("change_pct"),
+                    })
+            except Exception:
+                pass
+
+        return {
+            "queue": queue_series,
+            "fx": fx_series,
+            "commodities": comm_by_sym,
+            "commodity_catalog": list(comm_meta.values()),
+        }
+
+    def prune_old_snapshots(self, retention_days: int = 90) -> dict[str, Any]:
+        """Prune old snapshots & news beyond retention_days to keep SQLite lean and fast."""
+        retention_days = max(7, min(365, int(retention_days or 90)))
+        cutoff = (datetime.now(BJT) - timedelta(days=retention_days)).strftime("%Y-%m-%d %H:%M:%S")
+        deleted: dict[str, int] = {}
+        with self._lock, self._connect() as conn:
+            for tbl, col in [
+                ("queue_snapshots", "fetched_at"),
+                ("weather_snapshots", "fetched_at"),
+                ("fx_snapshots", "fetched_at"),
+                ("commodity_snapshots", "fetched_at"),
+                ("railway_snapshots", "fetched_at"),
+                ("news_items", "fetched_at"),
+                ("alerts", "created_at"),
+            ]:
+                # Always keep at least the latest 20 rows in snapshot tables
+                if tbl.endswith("_snapshots"):
+                    cur = conn.execute(
+                        f"DELETE FROM {tbl} WHERE {col} < ? AND id NOT IN (SELECT id FROM {tbl} ORDER BY id DESC LIMIT 20)",
+                        (cutoff,),
+                    )
+                else:
+                    cur = conn.execute(f"DELETE FROM {tbl} WHERE {col} < ?", (cutoff,))
+                deleted[tbl] = cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+            try:
+                conn.execute("PRAGMA optimize;")
+            except Exception:
+                pass
+        return {"ok": True, "cutoff": cutoff, "retention_days": retention_days, "deleted": deleted, "stats": self.get_db_stats()}
+
+    def get_db_stats(self) -> dict[str, Any]:
+        import os
+        size_kb = round(os.path.getsize(self.db_path) / 1024.0, 1) if os.path.exists(self.db_path) else 0.0
+        counts: dict[str, int] = {}
+        with self._lock, self._connect() as conn:
+            for tbl in ["queue_snapshots", "fx_snapshots", "commodity_snapshots", "news_items", "alerts", "dispatch_notes", "rail_shipments"]:
+                row = conn.execute(f"SELECT COUNT(*) AS c FROM {tbl}").fetchone()
+                counts[tbl] = int(row["c"]) if row else 0
+        return {"db_size_kb": size_kb, "counts": counts}

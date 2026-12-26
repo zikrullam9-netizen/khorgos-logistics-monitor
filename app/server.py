@@ -7,11 +7,20 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config
+from .analytics import (
+    CARGO_TYPES,
+    DESTINATIONS,
+    compare_road_vs_rail,
+    get_autostart_enabled,
+    get_upcoming_holidays,
+    set_autostart_enabled,
+    validate_iso6346_container,
+)
 from .config import STATIC_DIR
 from .engine import MonitorEngine
 from .wechat import (
@@ -50,7 +59,25 @@ class SettingsPatch(BaseModel):
     wechat_serverchan_key: str | None = None
     wechat_wecom_webhook: str | None = None
     wechat_watched_accounts: list[str] | None = None
+    wechat_daily_schedule_enabled: bool | None = None
+    wechat_daily_times: list[str] | None = None
+    db_retention_days: int | None = None
     miniprogram_api_key: str | None = None
+
+
+class LogisticsCompareReq(BaseModel):
+    dest_key: str = "almaty"
+    cargo_type: str = "40hq"
+    weight_tons: float = 20.0
+    cargo_value_cny: float = 300000.0
+
+
+class AutostartPatch(BaseModel):
+    enabled: bool
+
+
+class PruneReq(BaseModel):
+    retention_days: int = 90
 
 
 class NoteCreate(BaseModel):
@@ -100,7 +127,7 @@ class WeChatPushRequest(BaseModel):
     mode: str = "test"  # "test" | "brief" | "custom"
 
 
-def create_app(engine: MonitorEngine) -> FastAPI:
+def create_app(engine: MonitorEngine, on_show_window=None) -> FastAPI:
     app = FastAPI(title=config.get_app_name(), version="1.0.0")
     app.add_middleware(
         CORSMiddleware,
@@ -479,6 +506,72 @@ def create_app(engine: MonitorEngine) -> FastAPI:
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"
         }
         return PlainTextResponse(content, media_type="text/csv; charset=utf-8", headers=headers)
+
+    @app.get("/api/export/bundle.zip")
+    async def api_export_bundle_zip():
+        fname, data = engine.build_full_export_zip()
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(fname)}"
+        }
+        return Response(content=data, media_type="application/zip", headers=headers)
+
+    @app.get("/api/trends")
+    async def api_trends(limit: int = Query(48, ge=5, le=200)):
+        return engine.db.get_history_trends(limit=limit)
+
+    @app.get("/api/holidays")
+    async def api_holidays():
+        return get_upcoming_holidays(limit=12)
+
+    @app.get("/api/tools/compare-meta")
+    async def api_compare_meta():
+        return {
+            "destinations": [{"key": k, "name": v["name"]} for k, v in DESTINATIONS.items()],
+            "cargo_types": [{"key": k, "label": v["label"]} for k, v in CARGO_TYPES.items()],
+        }
+
+    @app.post("/api/tools/compare-logistics")
+    async def api_compare_logistics(req: LogisticsCompareReq):
+        ov = engine.get_overview()
+        return compare_road_vs_rail(
+            ov,
+            dest_key=req.dest_key,
+            cargo_type=req.cargo_type,
+            weight_tons=req.weight_tons,
+            cargo_value_cny=req.cargo_value_cny,
+        )
+
+    @app.get("/api/tools/validate-container")
+    async def api_validate_container(no: str = Query("")):
+        return validate_iso6346_container(no)
+
+    @app.get("/api/system/autostart")
+    async def api_get_autostart():
+        return {"enabled": get_autostart_enabled(), "db_stats": engine.db.get_db_stats()}
+
+    @app.post("/api/system/autostart")
+    async def api_set_autostart(body: AutostartPatch):
+        return set_autostart_enabled(body.enabled)
+
+    @app.post("/api/system/prune")
+    async def api_prune_db(body: PruneReq):
+        return engine.db.prune_old_snapshots(body.retention_days)
+
+    @app.post("/api/window/show")
+    async def api_window_show(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        req_ed = body.get("edition")
+        if req_ed and req_ed != config.EDITION:
+            return {"ok": False, "edition": config.EDITION}
+        if on_show_window:
+            try:
+                on_show_window()
+            except Exception:
+                pass
+        return {"ok": True, "edition": config.EDITION}
 
     @app.get("/api/stream")
     async def api_stream(request: Request):

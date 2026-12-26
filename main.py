@@ -27,7 +27,12 @@ def run_cli(forced_edition: str | None = None) -> None:
 
     config.set_edition(forced_edition or args.edition)
 
-    from app.desktop import DesktopController
+    from app.desktop import DesktopController, try_wake_existing_instance
+
+    # Single-instance guard in desktop mode: restore existing tray window instead of launching a duplicate
+    if not args.headless and not args.web and not args.port:
+        if try_wake_existing_instance():
+            return
 
     preferred_port = args.port or (18621 if config.EDITION == "global" else 18620)
     controller = DesktopController(port=preferred_port)

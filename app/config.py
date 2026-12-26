@@ -372,5 +372,8 @@ DEFAULT_SETTINGS = {
         "新疆铁路",
         "霍尔果斯口岸",
     ],
+    "wechat_daily_schedule_enabled": False,
+    "wechat_daily_times": ["08:30", "17:30"],
+    "db_retention_days": 90,
     "miniprogram_api_key": "",
 }

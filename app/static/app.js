@@ -136,6 +136,11 @@ updateClocks();
 
 // ---------- Sidebar Navigation ----------
 function updatePageTitle() {
+  if (state.activeTab === "planner") {
+    $("pageTitle").textContent = "公铁联运对比与实用工具";
+    $("pageSubtitle").textContent = "中哈公铁时效运费对比 · 双边节假日闭关日历 · ISO 6346 国际箱号校验";
+    return;
+  }
   const map = {
     overview: "pageOverview",
     railway: "pageRailway",
@@ -164,6 +169,8 @@ function switchTab(tabName) {
   updatePageTitle();
   if (tabName === "news") loadFilteredNews();
   if (tabName === "wechat") loadWechatStatus();
+  if (tabName === "planner") runLogisticsCompare();
+  if (tabName === "settings") loadSystemStatus();
 }
 window.switchTab = switchTab;
 
@@ -260,6 +267,9 @@ function renderAll(ov) {
   renderSettings(ov.settings || {});
   renderWechatSettings(ov.settings || {}, ov.wechat_articles || []);
   renderFeedHealth(ov);
+  renderHolidays(ov.holidays || null);
+  renderDbStats(ov.db_stats || null);
+  loadTrends();
 
   const newsCount = (ov.news_counts && ov.news_counts.all) || (ov.news || []).length;
   $("tabNewsCount").textContent = newsCount;
@@ -1251,12 +1261,18 @@ function renderSettings(s) {
   $("setAlertKeyword").checked = s.alert_on_keyword_hit !== false;
   $("setKeywords").value = (s.alert_keywords || []).join(", ");
   $("setCustomRss").value = (s.custom_rss_urls || []).join("\n");
+  if ($("setRetentionDays")) $("setRetentionDays").value = s.db_retention_days ?? 90;
 }
 
 // ---------- WeChat Official Account & Mini Program Panel (CN Edition) ----------
 function renderWechatSettings(s, articles) {
   if (state.editionCode !== "cn") return;
   $("wxPushEnabled").checked = Boolean(s.wechat_push_enabled);
+  if ($("wxDailyEnabled")) $("wxDailyEnabled").checked = Boolean(s.wechat_daily_schedule_enabled);
+  if ($("wxDailyTimes")) {
+    const times = Array.isArray(s.wechat_daily_times) ? s.wechat_daily_times : ["08:30", "17:30"];
+    $("wxDailyTimes").value = times.join(", ");
+  }
   $("wxPushplusToken").value = s.wechat_pushplus_token || "";
   $("wxWxpToken").value = s.wechat_wxpusher_token || "";
   $("wxWxpUid").value = s.wechat_wxpusher_uid || "";
@@ -1334,11 +1350,17 @@ $("btnSaveMpKey").addEventListener("click", async () => {
 
 $("wxPushForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const dailyTimes = ($("wxDailyTimes")?.value || "08:30, 17:30")
+    .split(/[,，\s]+/)
+    .map((x) => x.trim())
+    .filter((x) => /^\d{1,2}:\d{2}$/.test(x));
   await fetchJSON("/api/settings", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       wechat_push_enabled: $("wxPushEnabled").checked,
+      wechat_daily_schedule_enabled: Boolean($("wxDailyEnabled")?.checked),
+      wechat_daily_times: dailyTimes.length ? dailyTimes : ["08:30", "17:30"],
       wechat_pushplus_token: $("wxPushplusToken").value.trim(),
       wechat_wxpusher_token: $("wxWxpToken").value.trim(),
       wechat_wxpusher_uid: $("wxWxpUid").value.trim(),
@@ -1350,7 +1372,7 @@ $("wxPushForm").addEventListener("submit", async (e) => {
       wechat_mp_openid: $("wxMpOpenid").value.trim(),
     }),
   });
-  showToast("已保存微信推送配置", "现在可点击右上角发送测试消息验证连通性");
+  showToast("已保存微信推送配置", $("wxDailyEnabled")?.checked ? `定时日报已开启（${(dailyTimes.length ? dailyTimes : ["08:30", "17:30"]).join(" / ")}）` : "现在可点击右上角发送测试消息验证连通性");
 });
 
 async function triggerWxPush(mode) {
@@ -1506,11 +1528,372 @@ $("settingsForm").addEventListener("submit", async (e) => {
       alert_on_keyword_hit: $("setAlertKeyword").checked,
       alert_keywords: kws,
       custom_rss_urls: rss,
+      db_retention_days: Math.max(7, Math.min(365, Number($("setRetentionDays")?.value) || 90)),
     }),
   });
   showToast("设置已保存", "监测频率与预警规则已生效");
   loadOverview();
 });
+
+// ---------- v1.6.0: Historical SVG Trend Charts ----------
+const trendState = { data: null, active: "queue", commSym: "CU" };
+
+async function loadTrends() {
+  try {
+    const data = await fetchJSON("/api/trends?limit=48");
+    trendState.data = data;
+    const sel = $("trendCommSelect");
+    if (sel && Array.isArray(data.commodity_catalog) && data.commodity_catalog.length) {
+      const prev = sel.value || trendState.commSym;
+      sel.innerHTML = data.commodity_catalog
+        .map((c) => `<option value="${escapeHtml(c.symbol)}">${escapeHtml(c.name_zh)} (${escapeHtml(c.unit_zh)})</option>`)
+        .join("");
+      if (data.commodity_catalog.some((c) => c.symbol === prev)) {
+        sel.value = prev;
+        trendState.commSym = prev;
+      } else {
+        trendState.commSym = data.commodity_catalog[0].symbol;
+        sel.value = trendState.commSym;
+      }
+    }
+    renderActiveTrendChart();
+  } catch (err) {
+    console.error("Failed to load trends:", err);
+  }
+}
+
+function renderSvgLineChart(points, seriesDefs, unitSuffix = "") {
+  const wrap = $("trendChartWrap");
+  if (!wrap) return;
+  if (!points || !points.length) {
+    wrap.innerHTML = '<div class="empty-box">正在积累历史数据点，每次自动或手动刷新后将自动绘制走势曲线...</div>';
+    return;
+  }
+  const W = 900, H = 220, padL = 54, padR = 26, padT = 22, padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const allVals = [];
+  seriesDefs.forEach((s) => {
+    points.forEach((pt) => {
+      const v = Number(pt[s.key]);
+      if (Number.isFinite(v)) allVals.push(v);
+    });
+  });
+  if (!allVals.length) {
+    wrap.innerHTML = '<div class="empty-box">暂无有效历史数值</div>';
+    return;
+  }
+  let minV = Math.min(...allVals);
+  let maxV = Math.max(...allVals);
+  if (maxV - minV < 0.0001) {
+    const pad = Math.max(1, Math.abs(maxV) * 0.05);
+    minV -= pad;
+    maxV += pad;
+  } else {
+    const span = maxV - minV;
+    minV -= span * 0.12;
+    maxV += span * 0.12;
+  }
+  const xFor = (i) => (points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW);
+  const yFor = (v) => padT + plotH - ((v - minV) / (maxV - minV)) * plotH;
+
+  let gridSvg = "";
+  for (let g = 0; g <= 3; g++) {
+    const frac = g / 3;
+    const val = maxV - frac * (maxV - minV);
+    const y = padT + frac * plotH;
+    const lbl = Math.abs(val) >= 100 ? val.toFixed(0) : val.toFixed(2);
+    gridSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3,4" stroke-width="1"/>`;
+    gridSvg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--text-muted)">${lbl}</text>`;
+  }
+
+  let xSvg = "";
+  const step = Math.max(1, Math.floor((points.length - 1) / 5));
+  for (let i = 0; i < points.length; i += step) {
+    const x = xFor(i);
+    xSvg += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="var(--text-muted)">${escapeHtml(points[i].label || "")}</text>`;
+  }
+  if ((points.length - 1) % step !== 0 && points.length > 1) {
+    const last = points.length - 1;
+    xSvg += `<text x="${xFor(last).toFixed(1)}" y="${H - 8}" text-anchor="end" font-size="10.5" fill="var(--text-muted)">${escapeHtml(points[last].label || "")}</text>`;
+  }
+
+  let seriesSvg = "";
+  seriesDefs.forEach((s) => {
+    const coords = [];
+    points.forEach((pt, idx) => {
+      const v = Number(pt[s.key]);
+      if (Number.isFinite(v)) coords.push({ x: xFor(idx), y: yFor(v), v, label: pt.label || pt.at });
+    });
+    if (!coords.length) return;
+    if (coords.length > 1) {
+      const dPath = coords.map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+      if (s.fill) {
+        const areaD = `${dPath} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+        seriesSvg += `<path d="${areaD}" fill="${s.color}" opacity="0.10"/>`;
+      }
+      seriesSvg += `<path d="${dPath}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    coords.forEach((c, idx) => {
+      const isLast = idx === coords.length - 1;
+      const r = isLast ? 5 : 3.2;
+      seriesSvg += `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${s.color}" stroke="#ffffff" stroke-width="1.5"><title>${escapeHtml(s.name)} (${escapeHtml(c.label)}): ${c.v}${unitSuffix}</title></circle>`;
+      if (isLast) {
+        seriesSvg += `<text x="${Math.min(W - 8, c.x + 8).toFixed(1)}" y="${Math.max(16, c.y - 6).toFixed(1)}" text-anchor="${c.x > W - 95 ? "end" : "start"}" font-size="11.5" font-weight="700" fill="${s.color}">${c.v}${unitSuffix}</text>`;
+      }
+    });
+  });
+
+  wrap.innerHTML = `<svg class="trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${gridSvg}${xSvg}${seriesSvg}</svg>`;
+}
+
+function renderActiveTrendChart() {
+  const d = trendState.data;
+  const bar = $("trendSummaryBar");
+  const commSel = $("trendCommSelect");
+  if (!d) return;
+  if (commSel) commSel.classList.toggle("hidden", trendState.active !== "comm");
+
+  if (trendState.active === "queue") {
+    const pts = d.queue || [];
+    renderSvgLineChart(
+      pts,
+      [
+        { key: "khorgos_congestion", name: "霍尔果斯拥堵度", color: "#d92d20", fill: true },
+        { key: "best_alt_congestion", name: "最优备选口岸拥堵度", color: "#0f8a5f", fill: false },
+      ],
+      "/100"
+    );
+    const last = pts[pts.length - 1];
+    if (bar) {
+      bar.innerHTML = last
+        ? `<span><strong style="color:#d92d20">● 霍尔果斯拥堵度：</strong>${last.khorgos_congestion}/100</span><span><strong style="color:#0f8a5f">● 最优备选（${escapeHtml(last.best_alt_name || "--")}）：</strong>${last.best_alt_congestion ?? "--"}/100</span><span><strong>累计记录点：</strong>${pts.length} 次采集</span>`
+        : "<span>等待首次排号快照入库...</span>";
+    }
+  } else if (trendState.active === "fx") {
+    const pts = d.fx || [];
+    renderSvgLineChart(pts, [{ key: "kzt", name: "1人民币兑坚戈(KZT)", color: "#165dff", fill: true }], " ₸");
+    const last = pts[pts.length - 1];
+    if (bar) {
+      bar.innerHTML = last
+        ? `<span><strong style="color:#165dff">● 1元人民币兑坚戈：</strong>${last.kzt ?? "--"} ₸</span><span><strong>1美元兑人民币：</strong>${last.usd_cny ?? "--"} 元</span><span><strong>1欧元兑人民币：</strong>${last.eur_cny ?? "--"} 元</span><span><strong>累计记录点：</strong>${pts.length} 次</span>`
+        : "<span>等待首次汇率快照入库...</span>";
+    }
+  } else {
+    const sym = trendState.commSym;
+    const pts = (d.commodities && d.commodities[sym]) || [];
+    const meta = (d.commodity_catalog || []).find((c) => c.symbol === sym) || { name_zh: sym, unit_zh: "" };
+    renderSvgLineChart(pts, [{ key: "price", name: meta.name_zh, color: "#d97706", fill: true }], ` ${meta.unit_zh}`);
+    const last = pts[pts.length - 1];
+    if (bar) {
+      bar.innerHTML = last
+        ? `<span><strong style="color:#d97706">● ${escapeHtml(meta.name_zh)}最新价：</strong>${last.price} ${escapeHtml(meta.unit_zh)}</span><span><strong>当日涨跌：</strong>${last.change_pct > 0 ? "+" : ""}${last.change_pct}%</span><span><strong>历史记录点：</strong>${pts.length} 次</span>`
+        : "<span>等待该商品历史快照入库...</span>";
+    }
+  }
+}
+
+document.querySelectorAll("#trendTabs .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#trendTabs .seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    trendState.active = btn.dataset.trend;
+    renderActiveTrendChart();
+  });
+});
+if ($("trendCommSelect")) {
+  $("trendCommSelect").addEventListener("change", (e) => {
+    trendState.commSym = e.target.value;
+    renderActiveTrendChart();
+  });
+}
+
+// ---------- v1.6.0: CN-KZ Holidays & Border Closure Countdown ----------
+function renderHolidays(hData) {
+  const banner = $("holidayBanner");
+  const listEl = $("holidayCalendarList");
+  if (!hData) return;
+
+  if (banner && hData.banner) {
+    const b = hData.banner;
+    banner.className = `holiday-banner hb-${b.level || "blue"}`;
+    banner.innerHTML = `
+      <div>
+        <div style="font-weight:800;">${escapeHtml(b.title)}</div>
+        <div style="font-size:12px;opacity:0.9;margin-top:2px;">${escapeHtml(b.advice)}</div>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="switchTab('planner')" style="white-space:nowrap;">查看全年节假日日历 →</button>
+    `;
+  }
+
+  if (listEl) {
+    const items = hData.upcoming || [];
+    if (!items.length) {
+      listEl.innerHTML = '<div class="empty-box">暂无近期节假日记录</div>';
+      return;
+    }
+    listEl.innerHTML = items
+      .map((h) => {
+        const pillCls = h.status === "ongoing" || h.status === "urgent" ? "tag-critical" : h.impact === "closed" ? "tag-high" : "pill-blue";
+        const cdTxt = h.is_ongoing ? "正在假期中" : `还有 ${h.days_until} 天`;
+        return `
+          <div class="note-item">
+            <div class="note-top">
+              <div>
+                <strong style="color:var(--text);font-size:13.5px;">${escapeHtml(h.name)}</strong>
+                <span class="status-pill ${pillCls}" style="margin-left:6px;">${escapeHtml(h.side)} · ${cdTxt}</span>
+              </div>
+              <span style="font-size:12px;color:var(--text-muted);">${escapeHtml(h.date)}${h.end !== h.date ? " ~ " + escapeHtml(h.end) : ""}</span>
+            </div>
+            <div class="note-body" style="font-size:12px;color:var(--text-muted);margin-top:4px;">${escapeHtml(h.advice)}</div>
+          </div>`;
+      })
+      .join("");
+  }
+}
+
+// ---------- v1.6.0: Road vs Rail Live Cost & Transit Planner ----------
+async function runLogisticsCompare() {
+  const grid = $("plannerGrid");
+  const banner = $("plannerBanner");
+  if (!grid) return;
+  try {
+    const res = await fetchJSON("/api/tools/compare-logistics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dest_key: $("plDest")?.value || "almaty",
+        cargo_type: $("plCargoType")?.value || "40hq",
+        weight_tons: Number($("plWeight")?.value) || 20,
+        cargo_value_cny: Number($("plValue")?.value) || 300000,
+      }),
+    });
+    if (banner) {
+      banner.classList.remove("hidden");
+      banner.textContent = `${res.recommended_reason}（${res.weather_note}；参考汇率 1美元=${res.fx_ref.usd_cny}元，1元=${res.fx_ref.kzt_per_cny}坚戈）`;
+    }
+    grid.innerHTML = (res.plans || [])
+      .map(
+        (p) => `
+        <div class="plan-card ${p.recommended ? "recommended" : ""}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong style="font-size:15px;color:var(--text);">${escapeHtml(p.title)}</strong>
+            <span class="status-pill ${p.recommended ? "pill-blue" : "pill-neutral"}">${p.recommended ? "★ 智能推荐" : escapeHtml(p.badge)}</span>
+          </div>
+          <div class="plan-kpi-row">
+            <div>
+              <div class="plan-kpi-lbl">预估全程总耗时</div>
+              <div class="plan-kpi-val" style="color:var(--brand);">${p.total_days} <span style="font-size:12px;font-weight:500;">天</span></div>
+            </div>
+            <div>
+              <div class="plan-kpi-lbl">估算总费用（含参考险）</div>
+              <div class="plan-kpi-val" style="color:#0f8a5f;">¥${Number(p.total_cny).toLocaleString("zh-CN")}</div>
+            </div>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);">
+            折合：<strong>$${Number(p.total_usd).toLocaleString("en-US")}</strong> ｜ <strong>${Number(p.total_kzt).toLocaleString("zh-CN")} ₸</strong>
+          </div>
+          <ul class="plan-bullets">
+            ${(p.highlights || []).map((h) => `<li>${escapeHtml(h)}</li>`).join("")}
+          </ul>
+          <div style="font-size:11.5px;padding-top:6px;border-top:1px solid var(--border);color:var(--text-muted);">
+            风险评估：<strong>${escapeHtml(p.risk)}</strong>
+          </div>
+        </div>`
+      )
+      .join("");
+  } catch (err) {
+    grid.innerHTML = '<div class="empty-box">测算失败，请先刷新获取最新口岸排号与汇率数据</div>';
+  }
+}
+if ($("plannerForm")) {
+  $("plannerForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    runLogisticsCompare();
+  });
+}
+
+// ---------- v1.6.0: ISO 6346 Container Number Validator ----------
+async function checkIsoContainer(val, targetEl, isInlineHint = false) {
+  if (!targetEl) return;
+  const trimmed = (val || "").trim();
+  if (!trimmed) {
+    targetEl.textContent = isInlineHint ? "" : "输入任意 11 位集装箱号即可自动验算末位校验码。";
+    targetEl.className = isInlineHint ? "iso-hint" : "iso-result-box";
+    return;
+  }
+  try {
+    const res = await fetchJSON(`/api/tools/validate-container?no=${encodeURIComponent(trimmed)}`);
+    targetEl.textContent = res.message;
+    targetEl.className = `${isInlineHint ? "iso-hint" : "iso-result-box"} ${res.valid ? "ok" : "bad"}`;
+  } catch (_) {}
+}
+if ($("rsContainer")) {
+  $("rsContainer").addEventListener("input", (e) => {
+    const v = e.target.value.replace(/[^A-Za-z0-9]/g, "");
+    if (v.length >= 10) checkIsoContainer(v, $("rsContainerHint"), true);
+    else if ($("rsContainerHint")) {
+      $("rsContainerHint").textContent = "";
+      $("rsContainerHint").className = "iso-hint";
+    }
+  });
+}
+if ($("btnIsoCheck")) {
+  $("btnIsoCheck").addEventListener("click", () => checkIsoContainer($("isoCheckInput")?.value, $("isoCheckBox"), false));
+}
+if ($("isoCheckInput")) {
+  $("isoCheckInput").addEventListener("input", (e) => {
+    const v = e.target.value.replace(/[^A-Za-z0-9]/g, "");
+    if (v.length >= 11) checkIsoContainer(v, $("isoCheckBox"), false);
+  });
+}
+
+// ---------- v1.6.0: Windows Autostart, DB Pruning & Full ZIP Bundle Export ----------
+function renderDbStats(stats) {
+  const el = $("dbStatsText");
+  if (!el || !stats) return;
+  const c = stats.counts || {};
+  el.textContent = `当前本地数据库占用 ${stats.db_size_kb} KB ｜ 排号快照 ${c.queue_snapshots || 0} 条 · 汇率快照 ${c.fx_snapshots || 0} 条 · 商品快照 ${c.commodity_snapshots || 0} 条 · 资讯 ${c.news_items || 0} 条 · 班列台账 ${c.rail_shipments || 0} 条`;
+}
+
+async function loadSystemStatus() {
+  try {
+    const d = await fetchJSON("/api/system/autostart");
+    if ($("setAutostart")) $("setAutostart").checked = Boolean(d.enabled);
+    renderDbStats(d.db_stats);
+  } catch (_) {}
+}
+if ($("setAutostart")) {
+  $("setAutostart").addEventListener("change", async (e) => {
+    const res = await fetchJSON("/api/system/autostart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: e.target.checked }),
+    });
+    e.target.checked = Boolean(res.enabled);
+    showToast(res.ok ? "开机自启已更新" : "设置提示", res.message, res.ok ? "info" : "high");
+  });
+}
+if ($("btnPruneDb")) {
+  $("btnPruneDb").addEventListener("click", async () => {
+    const days = Math.max(7, Math.min(365, Number($("setRetentionDays")?.value) || 90));
+    const res = await fetchJSON("/api/system/prune", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ retention_days: days }),
+    });
+    renderDbStats(res.stats);
+    const totalDel = Object.values(res.deleted || {}).reduce((a, b) => a + b, 0);
+    showToast("数据库清理完成", `已按保留 ${days} 天策略清理 ${totalDel} 条过期记录，当前体积 ${res.stats?.db_size_kb || "--"} KB`);
+  });
+}
+function triggerZipExport() {
+  window.open("/api/export/bundle.zip", "_blank");
+  showToast("正在导出全量分析数据包", "包含 7 张 Excel CSV 历史表 + 今日 Markdown 汇总简报 (.zip)");
+}
+if ($("btnExportZip")) $("btnExportZip").addEventListener("click", triggerZipExport);
+if ($("btnExportZipSettings")) $("btnExportZipSettings").addEventListener("click", triggerZipExport);
 
 // ---------- Actions ----------
 $("btnRefresh").addEventListener("click", async () => {

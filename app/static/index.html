@@ -40,6 +40,10 @@
           <span data-i18n="navCommodities">进出口商品价格</span>
           <span id="tabCommCount" class="nav-count">0</span>
         </button>
+        <button class="nav-item" data-tab="planner">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="12" y2="14"/><line x1="8" y1="18" x2="16" y2="18"/></svg>
+          <span>公铁对比与工具</span>
+        </button>
         <button class="nav-item" data-tab="news">
           <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
           <span data-i18n="navNews">政策与资讯</span>
@@ -120,6 +124,10 @@
             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span data-i18n="btnExport">导出简报</span>
           </button>
+          <button id="btnExportZip" class="btn btn-outline" title="一键导出全量历史分析数据包（7张Excel CSV + 汇总简报）">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>全量数据包</span>
+          </button>
           <button id="btnAlertBell" class="btn btn-outline" title="查看异常预警中心">
             <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
             <span data-i18n="btnAlerts">预警</span>
@@ -149,6 +157,9 @@
             </div>
             <div class="brief-metrics" id="summaryQuickPills"></div>
           </div>
+
+          <!-- CN-KZ Bilateral Holiday & Border Closure Countdown Strip -->
+          <div id="holidayBanner" class="holiday-banner hidden"></div>
 
           <!-- 4 Clean KPI Cards with Plain-Chinese Labels -->
           <div class="kpi-grid">
@@ -372,6 +383,28 @@
             </div>
           </div>
 
+          <!-- Historical Trend Charts (Queue Congestion, FX Rates, Commodity Prices) -->
+          <div class="card" id="trendChartCard">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">历史趋势走势图（本地数据库持续沉淀）</h2>
+                <p class="card-desc">基于后台自动保存的历史快照实时绘制，支持一键切换排号拥堵、汇率与 27 种商品走势</p>
+              </div>
+              <div class="btn-group" style="align-items:center;">
+                <div class="seg-group" id="trendTabs">
+                  <button class="seg-btn active" data-trend="queue">拥堵度走势</button>
+                  <button class="seg-btn" data-trend="fx">坚戈/美元汇率</button>
+                  <button class="seg-btn" data-trend="comm">商品价格走势</button>
+                </div>
+                <select id="trendCommSelect" class="input hidden" style="width:155px;padding:5px 8px;font-size:12px;"></select>
+              </div>
+            </div>
+            <div id="trendChartWrap" class="trend-chart-wrap">
+              <div class="empty-box">正在加载历史趋势数据...</div>
+            </div>
+            <div id="trendSummaryBar" class="trend-summary-bar"></div>
+          </div>
+
           <!-- China-Europe Freight Train Overview Strip -->
           <div class="card">
             <div class="card-head">
@@ -470,8 +503,9 @@
               <form id="railShipmentForm" class="form-stack">
                 <div class="form-two">
                   <label class="field">
-                    <span>集装箱号 / 运单号</span>
-                    <input id="rsContainer" type="text" class="input" placeholder="如：CRXU 8832145 / 75012次" required />
+                    <span>集装箱号 / 运单号（支持 ISO 6346 自动校验）</span>
+                    <input id="rsContainer" type="text" class="input" placeholder="如：CRXU8832145 / 75012次" required />
+                    <div id="rsContainerHint" class="iso-hint"></div>
                   </label>
                   <label class="field">
                     <span>开行线路</span>
@@ -622,6 +656,88 @@
         </section>
 
         <!-- TAB 2: NEWS -->
+        <!-- TAB: ROAD VS RAIL PLANNER, HOLIDAYS & ISO 6346 TOOLS -->
+        <section id="panel-planner" class="panel">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">中哈「公铁联运」时效与成本智能对比计算器</h2>
+                <p class="card-desc">自动联动当前 CarGoRuqsat 实时排号等待天数、走廊气象风险、中行坚戈/美元汇率与班列干线时效</p>
+              </div>
+            </div>
+            <form id="plannerForm" class="planner-controls">
+              <label class="field">
+                <span>目的城市 / 枢纽</span>
+                <select id="plDest" class="input">
+                  <option value="almaty">阿拉木图（哈萨克斯坦）</option>
+                  <option value="astana">阿斯塔纳（哈萨克斯坦）</option>
+                  <option value="tashkent">塔什干（乌兹别克斯坦）</option>
+                  <option value="bishkek">比什凯克（吉尔吉斯斯坦）</option>
+                  <option value="moscow">莫斯科（俄罗斯）</option>
+                  <option value="duisburg">杜伊斯堡 / 马拉舍维奇（欧洲）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>货物 / 车型类别</span>
+                <select id="plCargoType" class="input">
+                  <option value="40hq">40HQ 高柜 / 普货整车</option>
+                  <option value="20gp">20GP 小柜 / 标箱重货</option>
+                  <option value="cold">冷链温控车 / 果蔬生鲜</option>
+                  <option value="auto">商品车 / 新能源整车</option>
+                  <option value="lcl">零担拼箱（按吨计）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>货物毛重（吨）</span>
+                <input id="plWeight" type="number" class="input" value="20" min="1" max="68" step="1" />
+              </label>
+              <label class="field">
+                <span>申报货值（人民币元，算保费）</span>
+                <input id="plValue" type="number" class="input" value="300000" min="0" step="10000" />
+              </label>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="submit" class="btn btn-primary" style="width:100%">实时对比三套方案</button>
+              </div>
+            </form>
+            <div id="plannerBanner" class="planner-recommend hidden"></div>
+            <div id="plannerGrid" class="planner-grid"></div>
+          </div>
+
+          <div class="layout-two-col">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">中哈双边法定节假日与口岸闭关日历</h2>
+                  <p class="card-desc">提前 7 天自动标红预警，避免发运撞上中哈节假日闭关高峰</p>
+                </div>
+              </div>
+              <div id="holidayCalendarList" class="notes-stack"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">国际集装箱箱号 ISO 6346 校验核对器</h2>
+                  <p class="card-desc">输入 11 位标准集装箱号（4位字母 + 7位数字），瞬间校验末位校验码是否正确，防止报关单录错</p>
+                </div>
+              </div>
+              <div class="form-stack">
+                <label class="field">
+                  <span>输入集装箱号</span>
+                  <div class="btn-group">
+                    <input id="isoCheckInput" type="text" class="input" style="flex:1;text-transform:uppercase;font-weight:700;" placeholder="例如：CSNU1234565 或 MSKU9070323" />
+                    <button type="button" id="btnIsoCheck" class="btn btn-primary btn-sm">校验</button>
+                  </div>
+                </label>
+                <div id="isoCheckBox" class="iso-result-box">输入任意 11 位集装箱号即可自动验算末位校验码。</div>
+                <div style="font-size:12px;color:var(--text-muted);line-height:1.6;padding-top:6px;">
+                  <strong>规则速查：</strong>前 3 位为箱主代码（如 CSN/MSK/COS），第 4 位为设备类别（U=集装箱、J=附属设备、Z=底盘），后 6 位为序号，第 11 位为按 ISO 6346 加权模 11 算出的校验位。
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="panel-news" class="panel">
           <div class="card">
             <div class="card-head">
@@ -783,6 +899,17 @@
                 <input id="wxPushEnabled" type="checkbox" />
                 <span><strong>开启异常预警自动同步推送至微信</strong>（触发霍尔果斯放号、极端天气、大宗商品异动或重点新闻时自动发消息）</span>
               </label>
+
+              <div class="wx-schedule-bar">
+                <label class="check-item" style="margin:0;">
+                  <input id="wxDailyEnabled" type="checkbox" />
+                  <span><strong>开启每日定时自动推送手机适配日报（含文末 4 点总结）</strong></span>
+                </label>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12px;color:var(--text-muted);">每日推送时间（24小时制，逗号分隔）：</span>
+                  <input id="wxDailyTimes" type="text" class="input" style="width:180px;padding:5px 9px;" value="08:30, 17:30" placeholder="08:30, 17:30" />
+                </div>
+              </div>
 
               <div class="wx-channel-grid">
                 <div class="wx-channel-box">
@@ -960,6 +1087,30 @@
 
             <div class="card">
               <div class="card-head">
+                <div>
+                  <h2 class="card-title">桌面端稳定运行与数据归档管理</h2>
+                  <p class="card-desc">支持 Windows 开机自动启动、历史快照自动瘦身与全量分析包导出（已内置单实例防重复多开）</p>
+                </div>
+              </div>
+              <div class="form-stack" style="margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border);">
+                <label class="check-item">
+                  <input id="setAutostart" type="checkbox" />
+                  <span><strong>Windows 开机自动启动</strong>（登录后自动在系统托盘后台监测，随时接收放号与暴雪提醒）</span>
+                </label>
+                <div class="form-two" style="align-items:end;">
+                  <label class="field">
+                    <span>历史快照保留天数（自动定期清理旧记录）</span>
+                    <input id="setRetentionDays" type="number" min="7" max="365" value="90" class="input" />
+                  </label>
+                  <div class="btn-group">
+                    <button type="button" id="btnPruneDb" class="btn btn-outline btn-sm">立即清理瘦身</button>
+                    <button type="button" id="btnExportZipSettings" class="btn btn-primary btn-sm">导出全量数据包 (.zip)</button>
+                  </div>
+                </div>
+                <div id="dbStatsText" style="font-size:12px;color:var(--text-muted);">正在读取本地数据库统计...</div>
+              </div>
+
+              <div class="card-head" style="margin-bottom:8px;">
                 <div>
                   <h2 class="card-title">数据源实时连通状态</h2>
                   <p class="card-desc">展示各采集通道的最近连通状态与拉取条数</p>

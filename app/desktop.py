@@ -8,6 +8,7 @@ import time
 import webbrowser
 
 import pystray
+import requests
 import uvicorn
 import webview
 
@@ -32,18 +33,41 @@ def find_available_port(preferred: int = DEFAULT_PORT, host: str = DEFAULT_HOST)
     return preferred
 
 
+def get_edition_preferred_port() -> int:
+    # CN edition uses 18620, Global edition uses 18621 so both can coexist cleanly
+    return DEFAULT_PORT if config.EDITION == "cn" else DEFAULT_PORT + 1
+
+
+def try_wake_existing_instance(host: str = DEFAULT_HOST) -> bool:
+    """Single-instance guard: if this edition is already running, restore its window & exit cleanly."""
+    port = get_edition_preferred_port()
+    try:
+        sess = requests.Session()
+        sess.trust_env = False
+        r = sess.post(
+            f"http://{host}:{port}/api/window/show",
+            json={"edition": config.EDITION},
+            timeout=1.5,
+        )
+        if r.status_code == 200 and (r.json() or {}).get("ok"):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 class DesktopController:
     """Manages local FastAPI server, PyWebView desktop window, and Windows system tray."""
 
     def __init__(self, host: str = DEFAULT_HOST, port: int | None = None) -> None:
         self.host = host
-        self.port = port or find_available_port(DEFAULT_PORT, host)
+        self.port = port or find_available_port(get_edition_preferred_port(), host)
         self.url = f"http://{self.host}:{self.port}"
 
         self.db = Database()
         self.notifier = DesktopNotifier()
         self.engine = MonitorEngine(self.db, self.notifier)
-        self.fastapi_app = create_app(self.engine)
+        self.fastapi_app = create_app(self.engine, on_show_window=self.show_window)
 
         self._uvicorn_server: uvicorn.Server | None = None
         self._server_thread: threading.Thread | None = None

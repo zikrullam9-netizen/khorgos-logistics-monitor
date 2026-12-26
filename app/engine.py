@@ -7,10 +7,12 @@ import json
 import logging
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
+from .analytics import get_upcoming_holidays
 from .collectors.cargoruqsat import fetch_cargoruqsat_queue
 from .collectors.commodities import fetch_commodity_prices
 from .collectors.fx import fetch_fx_rates
@@ -21,7 +23,12 @@ from . import config
 from .config import EXPORT_DIR
 from .database import BJT, Database, now_bjt_iso
 from .notifier import DesktopNotifier
-from .wechat import fetch_watched_accounts_updates, send_wechat_push
+from .wechat import (
+    build_mobile_wechat_html,
+    build_mobile_wechat_markdown,
+    fetch_watched_accounts_updates,
+    send_wechat_push,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -120,22 +127,91 @@ class MonitorEngine:
     def _loop(self) -> None:
         # Initial immediate fetch
         self.refresh_all(reason="startup")
+        last_poll_ts = time.time()
         while not self._stop_event.is_set():
             settings = self.db.get_settings()
             interval_min = max(2, min(120, int(settings.get("poll_interval_minutes", 10))))
             wait_sec = interval_min * 60
-            next_ts = datetime.now(BJT).timestamp() + wait_sec
+            next_ts = last_poll_ts + wait_sec
             self.next_refresh_at = datetime.fromtimestamp(next_ts, tz=BJT).strftime("%Y-%m-%d %H:%M:%S")
             self.broadcast("status", self.get_runtime_status())
 
+            # Tick every 45s so daily scheduled WeChat pushes & daily DB pruning fire accurately
             self._wake_event.clear()
-            woke = self._wake_event.wait(timeout=wait_sec)
+            rem = max(5.0, min(45.0, next_ts - time.time()))
+            self._wake_event.wait(timeout=rem)
             if self._stop_event.is_set():
                 break
+
+            self._check_scheduled_tasks(settings)
+
             if self.paused:
+                last_poll_ts = time.time()
                 continue
-            if not woke:
+            if time.time() >= next_ts:
                 self.refresh_all(reason="scheduled")
+                last_poll_ts = time.time()
+
+    def _check_scheduled_tasks(self, settings: dict[str, Any]) -> None:
+        """Run once-a-day DB pruning and scheduled WeChat Official Account daily brief pushes."""
+        now_dt = datetime.now(BJT)
+        today_str = now_dt.strftime("%Y-%m-%d")
+
+        # 1. Once-per-day automatic DB retention pruning
+        try:
+            if self.db.get_meta_flag("last_prune_date") != today_str:
+                self.db.prune_old_snapshots(int(settings.get("db_retention_days", 90)))
+                self.db.set_meta_flag("last_prune_date", today_str)
+        except Exception:
+            pass
+
+        # 2. Scheduled WeChat daily brief pushes (CN edition only)
+        if config.EDITION != "cn" or not settings.get("wechat_daily_schedule_enabled", False):
+            return
+        raw_times = settings.get("wechat_daily_times") or []
+        if isinstance(raw_times, str):
+            raw_times = [x.strip() for x in raw_times.replace("，", ",").split(",") if x.strip()]
+        now_mins = now_dt.hour * 60 + now_dt.minute
+        for t_str in raw_times:
+            try:
+                parts = str(t_str).strip().split(":")
+                if len(parts) != 2:
+                    continue
+                target_mins = int(parts[0]) * 60 + int(parts[1])
+                slot_key = f"{today_str}_{parts[0].zfill(2)}:{parts[1].zfill(2)}"
+                # Trigger within [0, 5] minutes after scheduled time, once per slot per day
+                if 0 <= (now_mins - target_mins) <= 5:
+                    if self.db.get_meta_flag(f"wx_daily_{slot_key}") == "sent":
+                        continue
+                    self.db.set_meta_flag(f"wx_daily_{slot_key}", "sent")
+                    logger.info("Triggering scheduled WeChat daily brief for slot %s", slot_key)
+                    threading.Thread(
+                        target=self._run_scheduled_wechat_brief,
+                        args=(settings, f"{parts[0].zfill(2)}:{parts[1].zfill(2)}"),
+                        name="WeChatDailyPush",
+                        daemon=True,
+                    ).start()
+            except Exception:
+                continue
+
+    def _run_scheduled_wechat_brief(self, settings: dict[str, Any], slot_label: str) -> None:
+        try:
+            self.refresh_all(reason=f"wechat_daily_{slot_label}")
+            ov = self.get_overview()
+            title = f"霍尔果斯口岸物流定时日报（{slot_label}）"
+            md = build_mobile_wechat_markdown(ov)
+            html_body = build_mobile_wechat_html(ov)
+            res = send_wechat_push(settings, title, md, html_content=html_body)
+            self.db.add_alert(
+                severity="info",
+                category="wechat",
+                title=f"已自动发送定时微信日报（{slot_label}）",
+                message=res.get("message", "已推送完整手机版日报及文末总结"),
+                fingerprint=f"wx_daily_alert_{now_bjt_iso()[:10]}_{slot_label}",
+            )
+            self.broadcast("data_updated", {"reason": "wechat_daily_sent"})
+        except Exception as exc:
+            logger.warning("Scheduled WeChat push failed: %s", exc)
 
     # ---------- Core Collection & Alert Engine ----------
     def refresh_all(self, reason: str = "scheduled") -> dict[str, Any]:
@@ -479,6 +555,8 @@ class MonitorEngine:
             "alerts": alerts,
             "notes": notes,
             "settings": settings,
+            "holidays": get_upcoming_holidays(8),
+            "db_stats": self.db.get_db_stats(),
         }
 
     def build_markdown_brief(self) -> tuple[str, str]:
@@ -660,3 +738,88 @@ class MonitorEngine:
                 cp.get("note", ""),
             ])
         return fname, "\ufeff" + buf.getvalue()
+
+    def build_full_export_zip(self) -> tuple[str, bytes]:
+        """Build a comprehensive ZIP analytics bundle (7 UTF-8-BOM Excel CSVs + Markdown Brief)."""
+        ts = now_bjt_iso()
+        fname = f"霍尔果斯口岸全量历史分析数据包_{ts[:10]}_{ts[11:16].replace(':', '')}.zip"
+        trends = self.db.get_history_trends(limit=200)
+        zbuf = io.BytesIO()
+
+        def write_csv(zf: zipfile.ZipFile, name: str, header: list[str], rows: list[list[Any]]):
+            s = io.StringIO()
+            w = csv.writer(s)
+            w.writerow(header)
+            for r in rows:
+                w.writerow(r)
+            zf.writestr(name, ("\ufeff" + s.getvalue()).encode("utf-8"))
+
+        with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            # 1. Queue historical trend
+            write_csv(
+                zf,
+                "01_霍尔果斯排号历史趋势.csv",
+                ["采集时间", "霍尔果斯拥堵指数(0-100)", "霍尔果斯未来7天总余号", "最优备选口岸", "备选口岸拥堵指数"],
+                [
+                    [x["at"], x["khorgos_congestion"], x["khorgos_next7"], x["best_alt_name"], x["best_alt_congestion"]]
+                    for x in trends.get("queue", [])
+                ],
+            )
+            # 2. FX historical trend
+            write_csv(
+                zf,
+                "02_跨境汇率历史趋势.csv",
+                ["采集时间", "1人民币兑坚戈(KZT)", "1美元兑人民币(CNY)", "1欧元兑人民币(CNY)", "1人民币兑卢布(RUB)"],
+                [
+                    [x["at"], x["kzt"], x["usd_cny"], x["eur_cny"], x["rub"]]
+                    for x in trends.get("fx", [])
+                ],
+            )
+            # 3. 27 Commodities + Custom quotes
+            _, comm_csv = self.build_commodities_csv()
+            zf.writestr("03_进出口商品实时价格与自维护报价.csv", comm_csv.encode("utf-8"))
+
+            # 4. Rail container shipments
+            write_csv(
+                zf,
+                "04_中欧班列箱号跟踪台账.csv",
+                ["更新时间", "集装箱号/运单号", "线路", "货物说明", "当前节点状态", "预计到达(ETA)", "备注"],
+                [
+                    [s["updated_at"], s["container_no"], s["route_name"], s["cargo_desc"], s["stage"], s["eta"], s["note"]]
+                    for s in self.db.list_rail_shipments()
+                ],
+            )
+            # 5. News intelligence
+            _, news_csv = self.build_news_csv()
+            zf.writestr("05_口岸最新权威资讯明细.csv", news_csv.encode("utf-8"))
+
+            # 6. Dispatch notes
+            write_csv(
+                zf,
+                "06_现场调度通报台账.csv",
+                ["记录时间", "记录人", "标签", "通报内容"],
+                [
+                    [n["created_at"], n["author"], n["tag"], n["content"]]
+                    for n in self.db.list_notes(limit=200)
+                ],
+            )
+            # 7. Alerts history
+            write_csv(
+                zf,
+                "07_异常预警历史记录.csv",
+                ["时间", "级别", "类别", "标题", "详情", "链接"],
+                [
+                    [a["created_at"], a["severity"], a["category"], a["title"], a["message"], a["link"]]
+                    for a in self.db.list_alerts(limit=200)
+                ],
+            )
+            # 8. Today's Markdown brief
+            _, md_txt = self.build_markdown_brief()
+            zf.writestr("08_今日口岸综合汇总简报.md", md_txt.encode("utf-8"))
+
+        data = zbuf.getvalue()
+        try:
+            (EXPORT_DIR / fname).write_bytes(data)
+        except Exception:
+            pass
+        return fname, data
